@@ -1,0 +1,21 @@
+# The report side: everything from 02_collect_metrics.py onwards runs here.
+pandas
+numpy
+scipy
+scikit-learn
+pyarrow
+matplotlib
+seaborn
+pingouin
+statsmodels
+Pillow
+tabulate
+
+# The TabPFN 4 arm (01_run_tabpfn4.py) needs no GPU and no torch: the model runs
+# at Prior Labs and the arm is a client of their API. It runs in its own
+# environment, on the machine that holds the API key:
+#
+#     tabpfn-client>=0.11.2
+#
+# 0.11.2 is the first release that can select TabPFN 4 and split large test
+# sets. See the README.
