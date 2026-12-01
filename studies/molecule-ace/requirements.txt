@@ -1,0 +1,40 @@
+# The analysis side: everything from 08_import_published.py onwards runs here,
+# and so do the two CPU arms, 02_run_lightgbm.py and 03_run_svm.py.
+pandas
+numpy
+scipy
+scikit-learn
+pyarrow
+matplotlib
+seaborn
+statsmodels
+rdkit
+lightgbm
+PyYAML
+Pillow
+tabulate
+
+# The three GPU arms each want their own environment, because their pins
+# conflict. See the README for which machine ran what.
+#
+#   chemeleon   chemprop==2.3.0 (CheMeleon's weights are fetched by chemprop
+#               itself on first use). This is the version every other study in
+#               this repository fits the arm with; 2.2.1 produces a different
+#               model, so all 750 folds here are 2.3.0.
+#
+#   monroe      tabpfn 8.x, which loads TabPFN 3 -- 05_run_monroe.py refuses to
+#               run if the installed tabpfn would load a different checkpoint.
+#               Plus the Monroe checkout at MONROE_HOME for its encoder,
+#               `embed_smiles` and `fit_predict_tabpfn`. The weights are a
+#               300 MB git-lfs file; a checkout without `git lfs pull` leaves a
+#               pointer behind and fails with an UnpicklingError.
+#
+#   bio_ft      the authors' atom-jepa checkout at ATOMJEPA_HOME, commit
+#               64d539b, installed with `pip install -e "atom-jepa[all,cu13]"`:
+#               torch 2.14+, e3nn, cuEquivariance, hydra. The `bio` encoder
+#               comes from the Hugging Face Hub on first use.
+#
+# The conformer cache must be built under one RDKit release and copied, not
+# rebuilt per machine: ETKDG is not reproducible across releases even with a
+# fixed seed. Both shards of this study's cache were built under RDKit 2026.03.6
+# and 06_conformers.py --check verifies the md5 on every machine.

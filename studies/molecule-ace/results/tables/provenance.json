@@ -1,0 +1,92 @@
+{
+ "pooling": {
+  "matched_molecules": 48561,
+  "frac_multi_record": 0.1345318259508659,
+  "frac_multi_doc": 0.09062828195465497,
+  "median_records": 1.0,
+  "frac_multi_doc_cliff": 0.09812084417461694,
+  "median_log_spread_cliff": 0.0,
+  "median_log_spread_cliff_multi": 0.0,
+  "frac_spread_over_half_cliff": 0.18462757527733756,
+  "frac_multi_doc_noncliff": 0.08648372033518838,
+  "median_log_spread_noncliff": 0.0,
+  "median_log_spread_noncliff_multi": 0.0,
+  "frac_spread_over_half_noncliff": 0.15315540034921427,
+  "p_multidoc_cliff_vs_not": 1.879758232462834e-06
+ },
+ "cliff_vs_control": {
+  "cliff_pairs": 26060,
+  "control_pairs": 52544,
+  "cliff_same_doc_rate": 0.6943207981580967,
+  "control_same_doc_rate": 0.8650274056029232,
+  "odds_ratio_same_doc_cliff_vs_control": 0.3544133013251403,
+  "p_fisher": 0.0,
+  "targets_compared": 30,
+  "mean_same_doc_difference": -0.09155134046105307,
+  "p_wilcoxon_per_target": 5.896675803378052e-06,
+  "cliff_lower_on_n_targets": 27
+ },
+ "cliff_vs_control_stable": {
+  "cliff_pairs": 19989,
+  "control_pairs": 42686,
+  "cliff_same_doc_rate": 0.7526639651808494,
+  "control_same_doc_rate": 0.8891908354027082,
+  "odds_ratio_same_doc_cliff_vs_control": 0.3792227932291555,
+  "p_fisher": 0.0,
+  "targets_compared": 30,
+  "mean_same_doc_difference": -0.06774354654301083,
+  "p_wilcoxon_per_target": 1.0809064248240006e-05,
+  "cliff_lower_on_n_targets": 26
+ },
+ "arms": {
+  "n_within_molecules": 11323,
+  "n_cross_molecules": 2742,
+  "arms": {
+   "bio_ft": {
+    "rmse_within": 0.7383805888317623,
+    "n_within": 57525,
+    "rmse_cross": 0.6492655014242297,
+    "n_cross": 13750,
+    "rmse_noncliff": 0.6193073155725028,
+    "penalty_within": 0.11907327325925943,
+    "penalty_cross": 0.029958185851726826
+   },
+   "chemeleon": {
+    "rmse_within": 0.7687240927034992,
+    "n_within": 57525,
+    "rmse_cross": 0.6687341408734613,
+    "n_cross": 13750,
+    "rmse_noncliff": 0.6280417507890643,
+    "penalty_within": 0.14068234191443485,
+    "penalty_cross": 0.04069239008439696
+   },
+   "lgbm": {
+    "rmse_within": 0.8048843625968741,
+    "n_within": 57525,
+    "rmse_cross": 0.7233752164307788,
+    "n_cross": 13750,
+    "rmse_noncliff": 0.6779277785556955,
+    "penalty_within": 0.1269565840411786,
+    "penalty_cross": 0.04544743787508332
+   },
+   "monroe": {
+    "rmse_within": 0.7744021744949982,
+    "n_within": 57525,
+    "rmse_cross": 0.6671992124844458,
+    "n_cross": 13750,
+    "rmse_noncliff": 0.6200072526304662,
+    "penalty_within": 0.15439492186453196,
+    "penalty_cross": 0.047191959853979615
+   },
+   "svm_ecfp": {
+    "rmse_within": 0.7923109211524995,
+    "n_within": 57525,
+    "rmse_cross": 0.6917594402998002,
+    "n_cross": 13750,
+    "rmse_noncliff": 0.6652606217740249,
+    "penalty_within": 0.12705029937847456,
+    "penalty_cross": 0.02649881852577529
+   }
+  }
+ }
+}
