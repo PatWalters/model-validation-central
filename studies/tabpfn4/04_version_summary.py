@@ -13,8 +13,14 @@ TabPFN 3, 3.5 and 4 over the same frozen Monroe embedding -- so the table also
 prints the progression endpoint by endpoint, and prices the generation gap
 against the gap to the best fine-tuned model in the project.
 
-Writes results/arm_vs_reference.csv, results/version_progression.csv and
-results/cost.csv, and prints the tallies the page quotes.
+A generation step of a few thousandths of R^2 is hard to read on its own, so the
+same paired calls are also made between TabPFN 4 and TabICL, the in-context head
+on this page that is not a TabPFN. That pair is the width of the family gap, and
+it is what the generation steps are measured against.
+
+Writes results/arm_vs_reference.csv, results/v4_vs_tabicl.csv,
+results/version_progression.csv and results/cost.csv, and prints the tallies the
+page quotes.
 
     python 04_version_summary.py
     ADME_SKIP=monroe_tabpfn4 python 04_version_summary.py   # before the API run finishes
@@ -33,7 +39,9 @@ VERSIONS = [m for m in (cfg.MONROE_METHOD, cfg.MONROE35_METHOD, cfg.TABPFN4_METH
             if m in cfg.METHODS]
 
 
-def paired_rows() -> pd.DataFrame:
+def paired_rows(baseline: str = REFERENCE, arms: list[str] | None = None) -> pd.DataFrame:
+    """Each arm against one baseline, paired on the 25 folds both of them saw."""
+    arms = [a for a in (arms if arms is not None else ARMS) if a != baseline]
     rows = []
     for name in cfg.DATASETS:
         paths = cfg.paths(name)
@@ -43,18 +51,18 @@ def paired_rows() -> pd.DataFrame:
             for metric in cfg.METRICS:
                 wide = sub.pivot_table(index=["repeat", "fold"], columns="method", values=metric)
                 sign = 1 if cfg.METRIC_HIGHER_IS_BETTER[metric] else -1
-                for arm in ARMS:
-                    pair = wide[[arm, REFERENCE]].dropna()
+                for arm in arms:
+                    pair = wide[[arm, baseline]].dropna()
                     if len(pair) != cfg.N_REPEATS * cfg.N_SPLITS:
                         raise SystemExit(f"{name} {endpoint} {arm}: {len(pair)} folds, not 25")
-                    gain = sign * (pair[arm] - pair[REFERENCE])  # positive = arm better
-                    p = ttest_rel(pair[arm], pair[REFERENCE]).pvalue
+                    gain = sign * (pair[arm] - pair[baseline])  # positive = arm better
+                    p = ttest_rel(pair[arm], pair[baseline]).pvalue
                     call = "win" if p < 0.05 and gain.mean() > 0 else (
                         "loss" if p < 0.05 else "no call")
                     rows.append({
                         "dataset": paths.dataset.label, "endpoint": endpoint,
-                        "metric": metric, "arm": arm,
-                        "arm_mean": pair[arm].mean(), "ref_mean": pair[REFERENCE].mean(),
+                        "metric": metric, "arm": arm, "baseline": baseline,
+                        "arm_mean": pair[arm].mean(), "ref_mean": pair[baseline].mean(),
                         "gain": gain.mean(), "folds_won": int((gain > 0).sum()),
                         "p": p, "call": call,
                     })
@@ -81,6 +89,11 @@ def progression() -> pd.DataFrame:
                 row[cfg.BIO_FT_METHOD] = wide[cfg.BIO_FT_METHOD].mean()
                 if cfg.TABPFN4_METHOD in VERSIONS:
                     row["v4_to_bio"] = row[cfg.BIO_FT_METHOD] - row[cfg.TABPFN4_METHOD]
+            if cfg.MONROE_TABICL_METHOD in cfg.METHODS:
+                row[cfg.MONROE_TABICL_METHOD] = wide[cfg.MONROE_TABICL_METHOD].mean()
+                if cfg.TABPFN4_METHOD in VERSIONS:
+                    row["icl_to_v4"] = (row[cfg.TABPFN4_METHOD]
+                                        - row[cfg.MONROE_TABICL_METHOD])
             if cfg.LGBM_METHOD in cfg.METHODS:
                 row["ref_over_lgbm"] = row[cfg.MONROE_METHOD] - wide[cfg.LGBM_METHOD].mean()
             rows.append(row)
@@ -156,6 +169,17 @@ def main() -> None:
     print(table.pivot_table(index="arm", columns=["dataset", "metric"], values="gain",
                             aggfunc="mean").reindex(ARMS).round(4).to_string(), "\n")
 
+    if cfg.MONROE_TABICL_METHOD in cfg.METHODS and cfg.TABPFN4_METHOD in cfg.METHODS:
+        family = paired_rows(baseline=cfg.MONROE_TABICL_METHOD,
+                             arms=[cfg.TABPFN4_METHOD, cfg.MONROE_METHOD,
+                                   cfg.MONROE35_METHOD])
+        fam_out = cfg.PROJECT_DIR / "results" / "v4_vs_tabicl.csv"
+        family.to_csv(fam_out, index=False)
+        print(f"calls against {cfg.METHOD_LABELS[cfg.MONROE_TABICL_METHOD]} "
+              f"-> {fam_out.relative_to(cfg.PROJECT_DIR)}")
+        print(pd.crosstab(family["arm"], family["call"]).reindex(
+            columns=["win", "no call", "loss"], fill_value=0).to_string(), "\n")
+
     prog = progression()
     prog_out = cfg.PROJECT_DIR / "results" / "version_progression.csv"
     prog.to_csv(prog_out, index=False)
@@ -165,6 +189,7 @@ def main() -> None:
     if "v3_to_v4" in prog:
         for col, label in (("v3_to_v4", "TabPFN 3 -> 4"),
                            ("v35_to_v4", "TabPFN 3.5 -> 4"),
+                           ("icl_to_v4", "TabICL -> TabPFN 4"),
                            ("v4_to_bio", "TabPFN 4 -> Atom-JEPA-Bio"),
                            ("ref_over_lgbm", "TabPFN 3 over LightGBM")):
             if col in prog:

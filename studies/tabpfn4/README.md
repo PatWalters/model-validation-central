@@ -16,6 +16,13 @@ turn — and set beside **Atom-JEPA-Bio fine-tuned**, the best arm in the projec
 to ask whether three generations of head are enough to catch a fine-tuned 3D
 encoder.
 
+A generation step of a few thousandths of R² needs something to be measured
+against, so a fourth in-context head is carried alongside: **TabICL**, which is
+not a TabPFN at all, over the same embedding and the same folds. The distance to
+it is the width of the gap between two families of in-context model, and it
+turns out to be about the same width as the three TabPFN generations put
+together.
+
 <!-- FINDINGS:BEGIN -->
 **It beats TabPFN 3, and it does not beat TabPFN 3.5.** Against the reference,
 TabPFN 4 is ahead on 25 of 45 endpoint × metric calls and behind on 6, a median
@@ -26,12 +33,12 @@ microsomal stability and mouse plasma protein binding — and 3.5 is the better 
 on both. The two data sets disagree about the head, which is the shape of the
 whole result: on ExpansionRx Tukey's correction cannot separate the three
 generations anywhere, all three on top of 9 of 27 combinations, while on Biogen
-TabPFN 4 reaches 10 of 18 against the reference's 5.
+TabPFN 4 reaches 11 of 18 against the reference's 6.
 
 **The estimator handicap does not explain it.** This arm runs at 4 ensemble
 members where the reference ran at Monroe's 8. On the three endpoints where the
 metering floor makes 8 free, doubling the ensemble moves mean R² by +0.0001, with
-the largest single shift 0.0018, and 0 of 9 endpoint × metric combinations reach
+the largest single shift 0.0015, and 0 of 9 endpoint × metric combinations reach
 p < 0.05.
 
 **The gain does not go where the hypothesis says.** An in-context model is handed
@@ -45,9 +52,21 @@ TabPFN 4 by a median 0.042 R² and on 11 of 15 endpoints. But on the two
 ExpansionRx Caco-2 endpoints the ordering reverses by 0.216 and 0.188 R² in the
 frozen encoder's favour — the largest gaps either way in the study.
 
+**A whole change of family is worth one generation.** TabPFN 4 is ahead of
+TabICL on 24 of 45 calls and behind on 6, a median +0.013 R² — the same size as
+the +0.011 from TabPFN 3 to TabPFN 4. Its largest margin is ExpansionRx Caco-2
+A→B at +0.124 R², the same permeability endpoint where it also beats the
+fine-tuned model; TabICL's largest is mouse plasma protein binding at 0.067,
+which is one of the two endpoints where TabPFN 4 loses to its own reference as
+well. Against the reference TabICL wins 11 of 45 and loses 21 — the only
+in-context arm here that is behind on balance, and the split is by data set
+rather than by endpoint: 11 wins and 7 losses on ExpansionRx against none and 14
+on Biogen.
+
 **And the head is still the small lever.** Three generations of it are worth a
-median 0.011 R² where the reference's own lead over LightGBM on Morgan counts —
-a change of representation and model together — is worth 0.208.
+median 0.011 R², and crossing to another family 0.013, where the reference's own
+lead over LightGBM on Morgan counts — a change of representation and model
+together — is worth 0.208.
 <!-- FINDINGS:END -->
 
 The report is at [docs/reports/tabpfn4.html](../../docs/reports/tabpfn4.html),
@@ -64,6 +83,7 @@ or on the
 | `monroe` | Monroe + TabPFN 3, **the reference** | imported |
 | `monroe35` | Monroe + TabPFN 3.5 | imported |
 | `monroe_tabpfn4` | Monroe + TabPFN 4 | **fitted here** |
+| `monroe_tabicl` | Monroe + TabICL, not a TabPFN | imported |
 | `bio_ft` | Atom-JEPA-Bio, fine-tuned | imported |
 
 `monroe`, `monroe35` and `monroe_tabpfn4` are three generations of one head over
@@ -73,6 +93,20 @@ were fitted locally from the `tabpfn` package by `09_run_monroe.py` in
 [`atom-jepa-bio`](../atom-jepa-bio/) unchanged, and the ChemProp arms are
 carried so the study can enter the cross-study table, which refuses a study that
 does not reproduce them exactly.
+
+`monroe_tabicl` is the fourth in-context arm and the one that is not a TabPFN:
+[TabICL](https://arxiv.org/abs/2602.11139), run from the authors' own `tabicl`
+2.1.1 on checkpoint `tabicl-regressor-v2-20260212.ckpt` by the same
+`09_run_monroe.py --head tabicl`, over the same cached embeddings and the same
+folds, at the package's own defaults — among them the `n_estimators = 8` the
+TabPFN 3 and 3.5 arms also ran at. It is imported rather than re-fitted for the
+same reason every other arm is: two runs of one method differ by their seeds
+even when nothing else does. `sdm-tabular` ran that same checkpoint again
+through NVIDIA's independent `sdm` port and the two implementations landed
+within 0.008 R² of each other, so its position here is a property of the model
+rather than of one wrapper. Its per-fold predictions reproduce that study's
+published fold metrics exactly, which is checked by rebuilding them from the
+imported files.
 
 ## How TabPFN 4 is run
 
@@ -191,7 +225,7 @@ predictions synced over:
 
 ```bash
 for ds in expansion biogen; do
-  ADME_DATASET=$ds python 00_import_baselines.py   # the seven imported arms
+  ADME_DATASET=$ds python 00_import_baselines.py   # the eight imported arms
   ADME_DATASET=$ds python 02_collect_metrics.py    # -> fold_metrics.csv
   ADME_DATASET=$ds python 03_report.py             # Tukey, paired, delta figures
 done

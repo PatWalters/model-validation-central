@@ -2,8 +2,9 @@
 """Step 6: the report, both data sets on one self-contained page.
 
 One frozen molecular representation, three generations of the head that reads
-it, and the best fine-tuned model in the project beside them. Everything is
-inlined, figures included, so the file stands alone.
+it, a fourth in-context head from outside the TabPFN family to measure those
+generations against, and the best fine-tuned model in the project beside them.
+Everything is inlined, figures included, so the file stands alone.
 
     for ds in expansion biogen; do
       ADME_DATASET=$ds python 02_collect_metrics.py
@@ -30,13 +31,17 @@ METHODS = cfg.METHODS
 REF = cfg.MONROE_METHOD
 V35 = cfg.MONROE35_METHOD
 V4 = cfg.TABPFN4_METHOD
+ICL = cfg.MONROE_TABICL_METHOD
 BIO = cfg.BIO_FT_METHOD
 LGBM = cfg.LGBM_METHOD
 VERSIONS = [m for m in (REF, V35, V4) if m in METHODS]
+# Every arm that reads the frozen embedding in context, TabPFN or not.
+HEADS = [m for m in (REF, V35, V4, ICL) if m in METHODS]
 
-COLOR = {LGBM: "#4C72B0", REF: "#937860", V35: "#61483A", V4: "#B5651D", BIO: "#6A3D9A"}
+COLOR = {LGBM: "#4C72B0", REF: "#937860", V35: "#61483A", V4: "#B5651D",
+         ICL: "#C0A08B", BIO: "#6A3D9A"}
 SHORT = {LGBM: "LightGBM", REF: "TabPFN 3 (ref)", V35: "TabPFN 3.5", V4: "TabPFN 4",
-         BIO: "AJ-Bio FT"}
+         ICL: "TabICL", BIO: "AJ-Bio FT"}
 LABEL = {**cfg.METHOD_LABELS, REF: "Monroe + TabPFN 3 (reference)"}
 METRIC_NAME = {"r2": "R²", "spearman": "Spearman ρ", "mae": "MAE"}
 # The endpoint codes, spelled out where the prose names one.
@@ -178,6 +183,31 @@ def progression_table(prog: pd.DataFrame) -> str:
             f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
 
 
+def pval(p: float) -> str:
+    """Small p values as a bound rather than as five insignificant digits."""
+    return "&lt;0.001" if p < 0.001 else f"{p:.3f}"
+
+
+def family_table(fam: pd.DataFrame) -> str:
+    """TabPFN 4 against TabICL on R2: the width of the gap between two families."""
+    rows = []
+    for _, r in fam.iterrows():
+        rows.append(
+            f'<tr><th scope="row">{r["endpoint"]}</th><td>{r["dataset"]}</td>'
+            f'<td class="num">{r["ref_mean"]:.3f}</td>'
+            f'<td class="num">{r["arm_mean"]:.3f}</td>'
+            f'<td class="num"><b>{r["gain"]:+.3f}</b></td>'
+            f'<td class="num">{int(r["folds_won"])}/{cfg.N_REPEATS * cfg.N_SPLITS}</td>'
+            f'<td class="num">{pval(r["p"])}</td>'
+            "</tr>")
+    return ('<div class="bleed tablewrap"><table><thead><tr>'
+            '<th scope="col">Endpoint</th><th>Data set</th>'
+            f'<th><span class="swatch" style="background:{COLOR[ICL]}"></span>TabICL</th>'
+            f'<th><span class="swatch" style="background:{COLOR[V4]}"></span>TabPFN 4</th>'
+            "<th>Δ, 4 − ICL</th><th>Folds won</th><th><i>p</i></th>"
+            f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+
+
 def control_table(control: pd.DataFrame) -> str:
     rows = []
     for _, r in control.iterrows():
@@ -246,6 +276,12 @@ REFERENCES = [
      '<span class="venue">Nature</span> 2025, 637 (8045), 319–326. The model family; '
      "TabPFN 3 is the reference head.",
      "https://doi.org/10.1038/s41586-024-08328-6", "10.1038/s41586-024-08328-6"),
+    ("tabicl", "Qu, J.; <i>et al.</i> ",
+     "TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model.",
+     "ICML 2026; the first generation is arXiv:2502.05564. The non-TabPFN head on "
+     "this page, run from the authors' <code>tabicl</code> 2.1.1 on checkpoint "
+     "<code>tabicl-regressor-v2-20260212.ckpt</code>.",
+     "https://arxiv.org/abs/2602.11139", "arXiv:2602.11139"),
     ("monroe", "Banaszewski, B.; Fitzgibbon, A. W. ",
      "Monroe: A Molecular Foundation Model for In-Context Probabilistic Inference.",
      "Preprint, 2026. The frozen encoder every in-context arm on this page reads.",
@@ -303,6 +339,10 @@ def build() -> str:
     calls = results("arm_vs_reference.csv")
     prog = results("version_progression.csv")
     sizes = fold_sizes()
+    # Every arm against TabICL rather than against the reference: the width of
+    # the gap between two families of in-context model, on the same folds.
+    fam_path = cfg.PROJECT_DIR / "results" / "v4_vs_tabicl.csv"
+    fam = pd.read_csv(fam_path) if (ICL in METHODS and fam_path.exists()) else None
 
     top_m, top_o = on_top(s_main), on_top(s_other)
     v4_top = top_m.get(V4, 0) + top_o.get(V4, 0)
@@ -318,10 +358,23 @@ def build() -> str:
     bio_w, bio_l = count(calls, BIO, "win"), count(calls, BIO, "loss")
     n_calls = int((calls["arm"] == V4).sum())
 
+    # TabICL: against the reference, and the reference and TabPFN 4 against it.
+    icl_w, icl_l = count(calls, ICL, "win"), count(calls, ICL, "loss")
+    icl_w_o = count(calls, ICL, "win", cfg.DATASETS[OTHER].label)
+    icl_l_o = count(calls, ICL, "loss", cfg.DATASETS[OTHER].label)
+    icl_w_m = count(calls, ICL, "win", cfg.DATASETS[MAIN].label)
+    icl_l_m = count(calls, ICL, "loss", cfg.DATASETS[MAIN].label)
+    icl_top = top_m.get(ICL, 0) + top_o.get(ICL, 0)
+
     gain = calls[calls["arm"] == V4].pivot_table(index="dataset", columns="metric",
                                                  values="gain", aggfunc="mean")
     step = prog["v3_to_v4"]
     step35 = prog["v35_to_v4"]
+    step_icl = prog["icl_to_v4"] if "icl_to_v4" in prog else None
+    icl_lede = "" if step_icl is None else (
+        " And the whole distance from TabICL to TabPFN 4 — a change of model family, "
+        f"not of version — is {step_icl.median():+.3f} R², about what the three TabPFN "
+        "generations are worth put together.")
     to_bio = prog["v4_to_bio"]
     lead = prog["ref_over_lgbm"]
 
@@ -336,6 +389,10 @@ def build() -> str:
     small_step = size.nsmallest(3, "n_fit")["v3_to_v4"].median()
     large_step = size.nlargest(3, "n_fit")["v3_to_v4"].median()
 
+    # The folds the protocol asks for, which is what the arm actually ran; the
+    # timing log covers fewer, for the reasons the cost section gives.
+    n_protocol = (sum(len(d.targets) for d in cfg.DATASETS.values())
+                  * cfg.N_REPEATS * cfg.N_SPLITS)
     credits = int(sizes["credits"].sum()) if not sizes.empty else 0
     folds_run = int(sizes["folds"].sum()) if not sizes.empty else 0
     at_floor = int((sizes["credits_per_fold"] <= cfg.CREDIT_FLOOR + 1).sum()) if not sizes.empty else 0
@@ -351,6 +408,58 @@ def build() -> str:
                    "<p>The TabPFN 4 arm is still being fitted. This page covers the "
                    "imported arms and will be rebuilt when it lands.</p></div>")
 
+    family_block = []
+    if fam is not None:
+        fam_r2 = fam[(fam["arm"] == V4) & (fam["metric"] == "r2")]
+        v4_icl_w = count(fam, V4, "win")
+        v4_icl_l = count(fam, V4, "loss")
+        ref_icl_w = count(fam, REF, "win")
+        ref_icl_l = count(fam, REF, "loss")
+        icl_best = prog.loc[step_icl.idxmax()]
+        icl_worst = prog.loc[step_icl.idxmin()]
+        family_block = [
+            "<h2>How wide is a generation, next to a different family?</h2>",
+            f"<p>A median step of {step.median():+.3f} R² is hard to read on its own. "
+            "It needs a ruler, and the natural one is a head that is not a TabPFN at "
+            "all. TabICL" + ref("tabicl") + " is an in-context tabular model from a "
+            "different group and a different architecture, and it has been run over "
+            "these exact embeddings and these exact folds — by the same script that "
+            "fitted the TabPFN 3 and 3.5 arms, from the authors' own package at its own "
+            "defaults, one of which is the eight ensemble members every arm here but "
+            "TabPFN 4 uses. The study on " + LINK_HEADS + " ran that same TabICL "
+            "checkpoint again through NVIDIA's independent port, and the two "
+            "implementations landed within 0.008 R² of each other, so what follows is a "
+            "property of the model rather than of one wrapper.</p>",
+            family_table(fam_r2),
+            f"<p>TabPFN 4 is ahead of TabICL on {v4_icl_w} of {n_calls} paired calls "
+            f"and behind on {v4_icl_l}, for a median {step_icl.median():+.3f} R², "
+            f"positive on {int((step_icl > 0).sum())} of {len(step_icl)} endpoints. "
+            "Set that against the generation steps on the same endpoints: TabPFN 3 to 4 "
+            f"is {step.median():+.3f} and 3.5 to 4 is {step35.median():+.3f}. Crossing "
+            "from one family of in-context model to another is worth about what three "
+            "generations of TabPFN are worth, and both are small beside the "
+            f"{lead.median():.3f} R² the representation is worth and the "
+            f"{to_bio.median():+.3f} that fine-tuning a 3D encoder is.</p>",
+            f"<p>The gap is not evenly spread. TabPFN 4's largest margin is "
+            f"{PLAIN.get(icl_best['endpoint'], icl_best['endpoint'])} on "
+            f"{icl_best['dataset']} at {icl_best['icl_to_v4']:+.3f} R² — the same "
+            "permeability endpoint where it also beats the fine-tuned model — and "
+            "TabICL's largest is "
+            f"{PLAIN.get(icl_worst['endpoint'], icl_worst['endpoint'])} on "
+            f"{icl_worst['dataset']} at {abs(icl_worst['icl_to_v4']):.3f}, which is one "
+            "of the two endpoints where TabPFN 4 also loses to its own reference. That "
+            "endpoint is not evidence for a family; it is an endpoint that dislikes "
+            "TabPFN 4 in particular.</p>",
+            f"<p>Against the TabPFN 3 reference, TabICL wins {icl_w} of {n_calls} calls "
+            f"and loses {icl_l} — the only in-context arm on this page that comes out "
+            f"behind the reference overall, and the split is by data set rather than by "
+            f"endpoint: {icl_w_m} wins and {icl_l_m} losses on ExpansionRx against "
+            f"{'no wins' if icl_w_o == 0 else str(icl_w_o) + ' wins'} and {icl_l_o} "
+            "losses on Biogen. A head can be competitive on one collection of molecules "
+            "and clearly behind on another, which is the same warning the two data sets "
+            "give about the TabPFN generations.</p>",
+        ]
+
     control_block = []
     control_path = cfg.PROJECT_DIR / "results" / "estimator_control.csv"
     if control_path.exists():
@@ -359,8 +468,9 @@ def build() -> str:
         ctl_sig = int((control["p"] < 0.05).sum())
         control_block = [
             "<h2>The one setting that is not the reference's</h2>",
-            "<p>The reference arms ran TabPFN 3 and 3.5 at Monroe's own "
-            "<code>n_estimators = 8</code>. This arm runs at four. That is TabPFN 4's "
+            "<p>Every other in-context arm here ran at eight ensemble members: TabPFN "
+            "3 and 3.5 at Monroe's own <code>n_estimators = 8</code>, and TabICL at the "
+            "eight its own package defaults to. This arm runs at four. That is TabPFN 4's "
             "own default, and it is also the only count the credit budget covers: at "
             "720 features the full protocol costs 4.5 million credits of a 5 million "
             "monthly allowance at four estimators, and 6.0 million at eight. So a "
@@ -400,20 +510,25 @@ def build() -> str:
         "by a median of 0.042 per endpoint, against 0.208 for the representation. The "
         "head is the small lever. So what does the newest one do with it? TabPFN 4"
         + ref("tabpfn4") + " reads the same 720-dimensional embedding of the same "
-        "molecules on the same 375 folds as TabPFN 3 and 3.5, and is set beside "
-        "Atom-JEPA-Bio" + ref("atomjepabio") + ", the best arm in the project, to ask "
-        "whether three generations of head are enough to catch a fine-tuned 3D "
-        f"encoder. Against the TabPFN 3 reference TabPFN 4 wins {v4_w} of {n_calls} "
-        f"paired calls and loses {v4_l} — but TabPFN 3.5, the generation before it, "
-        f"wins {v35_w} and loses {v35_l} against the same reference, and the step from "
-        f"3.5 to 4 has a median of {step35.median():+.3f} R². On this problem the "
-        "fourth generation is where the series stops moving.</p>",
+        f"molecules on the same {n_protocol} folds as TabPFN 3 and 3.5, with TabICL"
+        + ref("tabicl") + " — an in-context head from outside the TabPFN family, over "
+        "the same embedding again — as the ruler a generation step has to be measured "
+        "against, and Atom-JEPA-Bio" + ref("atomjepabio") + ", the best arm in the "
+        "project, beside them to ask whether three generations of head are enough to "
+        f"catch a fine-tuned 3D encoder. Against the TabPFN 3 reference TabPFN 4 wins "
+        f"{v4_w} of {n_calls} paired calls and loses {v4_l} — but TabPFN 3.5, the "
+        f"generation before it, wins {v35_w} and loses {v35_l} against the same "
+        f"reference, and the step from 3.5 to 4 has a median of "
+        f"{step35.median():+.3f} R². On this problem the fourth generation is where the "
+        f"series stops moving.{icl_lede}</p>",
         '<div class="facts">'
-        f'<div class="fact"><b>{len(VERSIONS)}</b><span>head generations</span></div>'
+        f'<div class="fact"><b>{len(VERSIONS)}</b><span>TabPFN generations</span></div>'
+        f'<div class="fact"><b>{len(HEADS)}</b><span>in-context heads</span></div>'
         '<div class="fact"><b>1</b><span>frozen encoder</span></div>'
         '<div class="fact"><b>15</b><span>endpoints</span></div>'
-        f'<div class="fact"><b>{folds_run}</b><span>API folds</span></div>'
-        f'<div class="fact"><b>{credits / 1e6:.2f}M</b><span>credits spent</span></div>'
+        f'<div class="fact"><b>{n_protocol}</b><span>API folds</span></div>'
+        f'<div class="fact"><b>{cfg.BILLED_AFTER_ARM / 1e6:.2f}M</b>'
+        "<span>credits spent</span></div>"
         "</div>",
         pending,
 
@@ -422,13 +537,21 @@ def build() -> str:
         "embedding of each molecule, cached once and never updated. Every arm is handed "
         "the same training molecules in every fold — the four fifths of the training set "
         "outside the held-out fifth that have a value for the endpoint — and is scored "
-        "on the same untouched test set. Nothing is trained downstream in the TabPFN "
-        "arms: each takes the labelled training rows as context and predicts the test "
-        "rows in one forward pass. So a difference between two of them is the head.</p>"
-        "<p>Nothing is tuned. The settings are Monroe's own "
-        "<code>default_ensemble_specs()</code>, which the earlier arms ran at: the "
-        "softmax temperature of 0.9 and the <code>output_type=\"mean\"</code> point "
-        "estimate are carried over unchanged. One setting could not be, and it has a "
+        "on the same untouched test set. Nothing is trained downstream in the "
+        "in-context arms: each takes the labelled training rows as context and predicts "
+        "the test rows in one forward pass. So a difference between two of them is the "
+        "head.</p>"
+        "<p>Four heads read that embedding here. Three are TabPFN generations: TabPFN 3, "
+        "the reference the Monroe paper itself was written against; TabPFN 3.5; and "
+        "TabPFN 4. The fourth is TabICL" + ref("tabicl") + ", which is not a TabPFN — a "
+        "different group's in-context tabular model, run from its own package at its "
+        "own defaults, carried in from " + LINK_SOURCE + ", where the first two were "
+        "fitted as well. It is on the page to give the generation steps a scale.</p>"
+        "<p>Nothing is tuned. The TabPFN arms run at Monroe's own "
+        "<code>default_ensemble_specs()</code>, which the reference arm was fitted at: "
+        "the softmax temperature of 0.9 and the <code>output_type=\"mean\"</code> point "
+        "estimate are carried over unchanged, and TabICL runs at its own package's "
+        "defaults. One setting could not be carried over, and it has a "
         "section of its own below. LightGBM on Morgan counts is the floor every arm has "
         "to clear, and Atom-JEPA-Bio — a 39-million-parameter 3D encoder fine-tuned on "
         "ten conformers per molecule, carried unchanged from " + LINK_BIO + " — is the "
@@ -454,7 +577,8 @@ def build() -> str:
         f"combinations and alone on top of "
         f"{int(tally_counts(s_main).loc[BIO, 'alone'] + tally_counts(s_other).loc[BIO, 'alone'])} "
         f"of them. TabPFN 4 reaches the top of {v4_top}, the TabPFN 3 reference of "
-        f"{ref_top} and TabPFN 3.5 of {top_m.get(V35, 0) + top_o.get(V35, 0)}; LightGBM "
+        f"{ref_top} and TabPFN 3.5 of {top_m.get(V35, 0) + top_o.get(V35, 0)}; TabICL, "
+        f"the head from outside the family, of {icl_top}, and LightGBM "
         f"on Morgan counts of {top_m.get(LGBM, 0) + top_o.get(LGBM, 0)}. The two data "
         "sets do not agree about the head, and the disagreement is the shape of the "
         f"whole page: on ExpansionRx all three TabPFN generations are on top of exactly "
@@ -481,8 +605,9 @@ def build() -> str:
         f"behind on {'none' if v4_l_o == 0 else v4_l_o}, for a mean gain of "
         f"{gain.loc[cfg.DATASETS[MAIN].label, 'r2']:+.3f} R² on ExpansionRx and "
         f"{gain.loc[cfg.DATASETS[OTHER].label, 'r2']:+.3f} on Biogen. TabPFN 3.5, the "
-        f"intermediate generation, wins {v35_w} and loses {v35_l}. Atom-JEPA-Bio wins "
-        f"{bio_w} and loses {bio_l}.</p>",
+        f"intermediate generation, wins {v35_w} and loses {v35_l}; TabICL wins "
+        f"{icl_w} and loses {icl_l}, the one in-context arm here that is behind the "
+        f"reference on balance. Atom-JEPA-Bio wins {bio_w} and loses {bio_l}.</p>",
 
         "<h2>Three generations of one head</h2>",
         "<p>The three TabPFN arms differ in nothing but the checkpoint behind them, so "
@@ -522,13 +647,15 @@ def build() -> str:
         f"{large_step:+.3f} for the three largest. Whatever the new checkpoint is doing, "
         "it is not rescuing the low-data endpoints.</p>",
 
+        *family_block,
+
         "<h2>Does the newest head catch the fine-tuned model?</h2>",
         "<p>Atom-JEPA-Bio" + ref("atomjepa", "atomjepabio") + " is the best arm in this "
         "project: a 3D equivariant encoder, pre-trained on 19 million conformers and "
         "then on 1,089 PCBA bioassays, fine-tuned end to end on each endpoint. It is "
         "carried here at its own per-fold predictions, so the comparison is on the same "
-        "folds as everything else. The last two columns of the table above are the "
-        "answer.</p>",
+        "folds as everything else. The last two columns of the generations table are "
+        "the answer.</p>",
         f"<p>The median gap from TabPFN 4 to Atom-JEPA-Bio is {to_bio.median():+.3f} R², "
         f"and Atom-JEPA-Bio is ahead on {int((to_bio > 0).sum())} of {len(to_bio)} "
         f"endpoints. Against the reference the fine-tuned arm wins {bio_w} of 45 calls "
@@ -556,7 +683,7 @@ def build() -> str:
         "of someone else's service and each fold is a metered request. That makes the "
         "cost structure worth printing, because it is not the one a GPU study has.</p>",
         cost_table(sizes, sizes) if not sizes.empty else "",
-        f"<p>All 375 folds, {cfg.BILLED_AFTER_ARM:,} credits of a "
+        f"<p>All {n_protocol} folds, {cfg.BILLED_AFTER_ARM:,} credits of a "
         f"{cfg.CREDIT_BUDGET:,} monthly budget by the account's own reckoning, and "
         f"{total_min:.0f} minutes of wall clock on a laptop-grade client — no GPU is "
         f"involved at this end. The table covers the {folds_run} folds the timing log "
@@ -583,6 +710,12 @@ def build() -> str:
         "<p><b>Four estimators, not eight.</b> The one setting that differs from the "
         "reference, for the budget reason given above, bounded on the endpoints where "
         "the bound is free and not extrapolated past them.</p>"
+        "<p><b>One head from outside the family.</b> TabICL is a single point of "
+        "comparison, run at its own defaults and imported rather than re-fitted. It "
+        "gives the generation steps a scale; it does not make the TabPFN family's "
+        "position a general fact about in-context models. "
+        "The study on " + LINK_HEADS + " puts six more of them on the same "
+        "folds.</p>"
         "<p><b>Defaults only, and no Thinking mode.</b> Nothing is tuned. TabPFN 4 also "
         "ships a higher-effort <em>Thinking</em> mode with its own token budget and a "
         "ten-per-minute fit limit; running it over 375 folds does not fit in the same "

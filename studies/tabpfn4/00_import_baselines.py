@@ -17,7 +17,7 @@ What is copied, per data set:
                                      is held out in, for each of the 5 repeats
   predictions/<ds>/<method>/*.csv    the tidy per-fold predictions of lgbm,
                                      chemprop_st, chemprop, chemeleon, monroe,
-                                     monroe35 and bio_ft
+                                     monroe35, monroe_tabicl and bio_ft
 
 Two source studies, because no single one carries every arm: the Monroe arms,
 the floor and the ChemProp arms come from `expansion-ml-comparison`, where they

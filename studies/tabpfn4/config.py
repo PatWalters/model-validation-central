@@ -22,6 +22,7 @@ Atom-JEPA-Bio.
     chemeleon      multitask D-MPNN from CheMeleon     } table only
     monroe         Monroe + TabPFN 3, the reference
     monroe35       Monroe + TabPFN 3.5
+    monroe_tabicl  Monroe + TabICL, an in-context head from outside TabPFN
     bio_ft         Atom-JEPA-Bio, fine-tuned -- the best arm in the project
 
   fitted here, over the same embeddings
@@ -31,6 +32,16 @@ Atom-JEPA-Bio.
 one representation, which is what makes the progression readable: v3 and v3.5
 were run locally from the `tabpfn` package by `09_run_monroe.py` in
 `expansion-ml-comparison`, and v4 runs here.
+
+`monroe_tabicl` is the fourth in-context arm and the one that is not a TabPFN:
+TabICL, run from the authors' own `tabicl` 2.1.1 package by the same
+`09_run_monroe.py --head tabicl`, over the same cached embeddings and the same
+folds. It is here because the generation question has a scale problem on its
+own -- a step of a few thousandths of R^2 means little with nothing to measure
+it against -- and the distance to a head from a different family is the natural
+ruler. `sdm-tabular` ran the same TabICL checkpoint through NVIDIA's `sdm` port
+and put the two implementations within 0.008 R^2, so this arm's position is not
+an artefact of one wrapper.
 
 Where TabPFN 4 is not the only thing that changed
 -------------------------------------------------
@@ -219,6 +230,9 @@ assert sorted(GROUP_OF) == sorted(TARGET_COLS), "TARGET_GROUPS must cover TARGET
 LGBM_METHOD = "lgbm"
 MONROE_METHOD = "monroe"
 MONROE35_METHOD = "monroe35"
+# Not a TabPFN: TabICL over the same embeddings, imported from the study where
+# the three TabPFN generations were fitted.
+MONROE_TABICL_METHOD = "monroe_tabicl"
 BIO_FT_METHOD = "bio_ft"
 TABPFN4_METHOD = "monroe_tabpfn4"
 
@@ -232,6 +246,7 @@ BASELINE_IS_SINGLE_TASK = {
     "chemeleon": False,
     MONROE_METHOD: True,
     MONROE35_METHOD: True,
+    MONROE_TABICL_METHOD: True,
     BIO_FT_METHOD: True,
 }
 BASELINE_METHODS = list(BASELINE_IS_SINGLE_TASK)
@@ -247,6 +262,7 @@ METHOD_LABELS = {
     MONROE_METHOD: "Monroe + TabPFN 3",
     MONROE35_METHOD: "Monroe + TabPFN 3.5",
     TABPFN4_METHOD: "Monroe + TabPFN 4",
+    MONROE_TABICL_METHOD: "Monroe + TabICL",
     BIO_FT_METHOD: "Atom-JEPA-Bio fine-tuned",
 }
 
@@ -254,7 +270,8 @@ ALL_METHODS = list(METHOD_LABELS)
 
 # What the report compares. The chemprop arms are carried for the cross-study
 # overview, not for this page's question; LightGBM stays as the floor.
-METHODS = [LGBM_METHOD, MONROE_METHOD, MONROE35_METHOD, TABPFN4_METHOD, BIO_FT_METHOD]
+METHODS = [LGBM_METHOD, MONROE_METHOD, MONROE35_METHOD, TABPFN4_METHOD,
+           MONROE_TABICL_METHOD, BIO_FT_METHOD]
 
 # Arms to leave off the report while they are still running, so an interim page
 # can be built from the ones that are finished:

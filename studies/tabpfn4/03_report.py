@@ -36,13 +36,15 @@ import config as cfg
 from model_comparison import best_method, make_tukey_plot, paired_test, tukey_groups
 
 # The questions worth asking. The first three are the generation steps on one
-# fixed representation; the fourth asks whether the newest frozen-encoder arm
-# catches the best fine-tuned model in the project; the last keeps the floor in
-# view.
+# fixed representation; the fourth sets the newest TabPFN against an in-context
+# head from outside the family, which is what gives the generation steps a
+# scale; the fifth asks whether the newest frozen-encoder arm catches the best
+# fine-tuned model in the project; the last keeps the floor in view.
 COMPARISONS = [
     (cfg.MONROE_METHOD, cfg.MONROE35_METHOD),
     (cfg.MONROE_METHOD, cfg.TABPFN4_METHOD),
     (cfg.MONROE35_METHOD, cfg.TABPFN4_METHOD),
+    (cfg.MONROE_TABICL_METHOD, cfg.TABPFN4_METHOD),
     (cfg.TABPFN4_METHOD, cfg.BIO_FT_METHOD),
     (cfg.LGBM_METHOD, cfg.TABPFN4_METHOD),
 ]
@@ -55,6 +57,9 @@ PALETTE = {
     cfg.MONROE_METHOD: "#937860",
     cfg.MONROE35_METHOD: "#61483A",
     cfg.TABPFN4_METHOD: "#B5651D",
+    # TabICL reads the same embedding, so it stays in the Monroe browns, and
+    # keeps the pale one it carries in the two studies that have run it.
+    cfg.MONROE_TABICL_METHOD: "#C0A08B",
     # Atom-JEPA-Bio keeps the purple it has in its own study.
     cfg.BIO_FT_METHOD: "#6A3D9A",
 }
