@@ -18,10 +18,20 @@ What is copied, per data set:
   predictions/<ds>/<method>/*.csv    the tidy per-fold predictions of lgbm,
                                      chemprop_st, chemprop, chemeleon, monroe,
                                      monroe35, monroe_tabicl and bio_ft
+  data/<ds>/imported_fold_metrics.csv  the per-fold metrics of the arms that
+                                     arrive at that level rather than as
+                                     predictions, currently molpair_global
 
-Two source studies, because no single one carries every arm: the Monroe arms,
+Three source studies, because no single one carries every arm: the Monroe arms,
 the floor and the ChemProp arms come from `expansion-ml-comparison`, where they
-were fitted, and Atom-JEPA-Bio's fine-tuned arm from `atom-jepa-bio`.
+were fitted; Atom-JEPA-Bio's fine-tuned arm from `atom-jepa-bio`; and
+CheMeleon-read-in-context from `molpair`, where it is that paper's own global
+baseline. The last one is the only arm not copied as predictions: that study
+treats its prediction files as regenerable and does not track them, so what is
+copied is its tracked per-fold metrics. Every figure and test here reads
+fold-level numbers, so the arm is complete at that level, and
+02_collect_metrics.py checks each imported fold against the folds computed
+here before using it.
 
 `--inputs-only` copies just the molecule table, the embeddings and the folds,
 which is all 01_run_tabpfn4.py needs. That is the form to run on the machine
@@ -56,6 +66,42 @@ def copy_file(src, dst, force: bool) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dst)
     print(f"  {dst.relative_to(cfg.PROJECT_DIR)} <- {src}")
+
+
+def import_metrics(force: bool) -> None:
+    """Copy the per-fold metrics of the arms that have no prediction files here.
+
+    Written as one CSV per data set so 02_collect_metrics.py has a single place
+    to look, and so a missing arm is visible as a missing file rather than as a
+    quietly shorter table.
+    """
+    if not cfg.METRICS_ONLY:
+        return
+    dst = cfg.IMPORTED_METRICS_CSV
+    if dst.exists() and not force:
+        print(f"  {dst.relative_to(cfg.PROJECT_DIR)} already here")
+        return
+    frames = []
+    for method, study in cfg.METRICS_ONLY.items():
+        src = cfg.METRICS_ONLY_SOURCE[study] / "results" / cfg.DATASET / "fold_metrics.csv"
+        if not src.exists():
+            raise SystemExit(f"{src} not found -- is the {study} study checked out?")
+        rows = pd.read_csv(src)
+        rows = rows[rows["method"] == method].copy()
+        if rows.empty:
+            raise SystemExit(f"{method} is not in {src}")
+        expected = cfg.N_REPEATS * cfg.N_SPLITS
+        counts = rows.groupby("endpoint").size()
+        missing = [e for e in cfg.TARGET_COLS if counts.get(e, 0) != expected]
+        if missing:
+            raise SystemExit(
+                f"{method}: {', '.join(missing)} do not have {expected} folds in {src}"
+            )
+        rows = rows[rows["endpoint"].isin(cfg.TARGET_COLS)]
+        frames.append(rows)
+        print(f"  {method:<15} {len(rows)} folds <- {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat(frames, ignore_index=True).to_csv(dst, index=False)
 
 
 def expected_files(method: str) -> list[str]:
@@ -135,6 +181,9 @@ def main() -> None:
 
     print(f"\nimported predictions (bio_ft from {cfg.BIO_SOURCE_REPO}):")
     import_predictions(args.force)
+    if cfg.METRICS_ONLY:
+        print("\nimported fold metrics, for the arms with no predictions here:")
+        import_metrics(args.force)
     check_alignment()
 
 

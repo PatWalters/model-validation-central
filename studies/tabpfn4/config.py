@@ -19,7 +19,9 @@ Atom-JEPA-Bio.
     lgbm           LightGBM on Morgan count fingerprints -- the floor
     chemprop_st    single-task D-MPNN                  } carried for the
     chemprop       multitask D-MPNN                    } cross-study overview
-    chemeleon      multitask D-MPNN from CheMeleon     } table only
+                                                       } table only
+    chemeleon      CheMeleon's message passing, fine-tuned as a multitask D-MPNN
+    molpair_global CheMeleon frozen, read in context by TabPFN 3
     monroe         Monroe + TabPFN 3, the reference
     monroe35       Monroe + TabPFN 3.5
     monroe_tabicl  Monroe + TabICL, an in-context head from outside TabPFN
@@ -42,6 +44,17 @@ it against -- and the distance to a head from a different family is the natural
 ruler. `sdm-tabular` ran the same TabICL checkpoint through NVIDIA's `sdm` port
 and put the two implementations within 0.008 R^2, so this arm's position is not
 an artefact of one wrapper.
+
+The two CheMeleon arms are the second ruler, and the longer one. `molpair_global`
+is CheMeleon frozen and read in context by TabPFN 3 -- the same head as the
+reference, over a different representation -- so the pair `monroe` against
+`molpair_global` changes the encoder and nothing else, where the TabPFN
+generations change the head and nothing else. `chemeleon` is the same
+pre-trained encoder used the other way, as the initialisation of a D-MPNN that
+is then fine-tuned, so the pair `chemeleon` against `molpair_global` prices
+fine-tuning an encoder against reading it in context. Both are imported:
+`chemeleon` from `expansion-ml-comparison`, where it was fitted, and
+`molpair_global` from `molpair`, where it is that paper's own global baseline.
 
 Where TabPFN 4 is not the only thing that changed
 -------------------------------------------------
@@ -158,6 +171,13 @@ BIO_SOURCE_REPO = Path(
 EMBED_SOURCE_REPO = Path(
     os.environ.get("ADME_EMBED_REPO", PROJECT_DIR.parent / "sdm-tabular")
 ).expanduser()
+# The MolPAIR study, where a frozen CheMeleon fingerprint was read in context by
+# TabPFN 3 as that paper's own global baseline. That study does not track its
+# per-fold predictions, so this arm arrives as per-fold metrics; see
+# METRICS_ONLY below.
+MOLPAIR_SOURCE_REPO = Path(
+    os.environ.get("ADME_MOLPAIR_REPO", PROJECT_DIR.parent / "molpair")
+).expanduser()
 
 DATA_DIR = PROJECT_DIR / "data" / DATASET
 FOLD_DIR = PROJECT_DIR / "folds" / DATASET
@@ -228,6 +248,11 @@ assert sorted(GROUP_OF) == sorted(TARGET_COLS), "TARGET_GROUPS must cover TARGET
 
 # --- methods -------------------------------------------------------------
 LGBM_METHOD = "lgbm"
+# The two ways of using one other pre-trained encoder: CheMeleon's message
+# passing fine-tuned as a D-MPNN, and the same encoder frozen and read in
+# context by the reference head.
+CHEMELEON_METHOD = "chemeleon"
+CHEMELEON_PFN_METHOD = "molpair_global"
 MONROE_METHOD = "monroe"
 MONROE35_METHOD = "monroe35"
 # Not a TabPFN: TabICL over the same embeddings, imported from the study where
@@ -243,7 +268,7 @@ BASELINE_IS_SINGLE_TASK = {
     LGBM_METHOD: True,
     "chemprop_st": True,
     "chemprop": False,
-    "chemeleon": False,
+    CHEMELEON_METHOD: False,
     MONROE_METHOD: True,
     MONROE35_METHOD: True,
     MONROE_TABICL_METHOD: True,
@@ -254,11 +279,26 @@ BASELINE_METHODS = list(BASELINE_IS_SINGLE_TASK)
 BASELINE_SOURCE = {m: "source" for m in BASELINE_METHODS}
 BASELINE_SOURCE[BIO_FT_METHOD] = "bio"
 
+# Arms that arrive as per-fold metrics rather than as per-fold predictions,
+# and the study each is read from. The MolPAIR study regenerates its prediction
+# files and does not track them, so re-running that arm is the only way to get
+# them back -- and re-running it would answer a different question, since two
+# runs differ by their seeds. Its `fold_metrics.csv` is tracked, and the 25
+# per-fold numbers are what every figure and test on this page consumes, so the
+# arm is imported at that level and nothing downstream can tell the difference.
+# 02_collect_metrics.py checks each imported fold against the arms computed
+# here: same endpoints, same 25 folds, same test-set size.
+METRICS_ONLY = {CHEMELEON_PFN_METHOD: "molpair"}
+METRICS_ONLY_SOURCE = {"molpair": MOLPAIR_SOURCE_REPO}
+# Where 00_import_baselines.py leaves them for 02_collect_metrics.py.
+IMPORTED_METRICS_CSV = DATA_DIR / "imported_fold_metrics.csv"
+
 METHOD_LABELS = {
     LGBM_METHOD: "LightGBM + Morgan",
     "chemprop_st": "ChemProp single-task",
     "chemprop": "ChemProp multi-task",
-    "chemeleon": "ChemProp + CheMeleon",
+    CHEMELEON_METHOD: "ChemProp + CheMeleon",
+    CHEMELEON_PFN_METHOD: "CheMeleon + TabPFN 3",
     MONROE_METHOD: "Monroe + TabPFN 3",
     MONROE35_METHOD: "Monroe + TabPFN 3.5",
     TABPFN4_METHOD: "Monroe + TabPFN 4",
@@ -268,9 +308,12 @@ METHOD_LABELS = {
 
 ALL_METHODS = list(METHOD_LABELS)
 
-# What the report compares. The chemprop arms are carried for the cross-study
-# overview, not for this page's question; LightGBM stays as the floor.
-METHODS = [LGBM_METHOD, MONROE_METHOD, MONROE35_METHOD, TABPFN4_METHOD,
+# What the report compares. The two from-scratch chemprop arms are carried for
+# the cross-study overview, not for this page's question; LightGBM stays as the
+# floor. The order is the page's argument: the floor, then the other encoder
+# used both ways, then the heads over Monroe, then the fine-tuned ceiling.
+METHODS = [LGBM_METHOD, CHEMELEON_METHOD, CHEMELEON_PFN_METHOD,
+           MONROE_METHOD, MONROE35_METHOD, TABPFN4_METHOD,
            MONROE_TABICL_METHOD, BIO_FT_METHOD]
 
 # Arms to leave off the report while they are still running, so an interim page

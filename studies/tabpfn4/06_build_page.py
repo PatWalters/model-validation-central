@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 """Step 6: the report, both data sets on one self-contained page.
 
-One frozen molecular representation, three generations of the head that reads
-it, a fourth in-context head from outside the TabPFN family to measure those
-generations against, and the best fine-tuned model in the project beside them.
+Three generations of one in-context head over one frozen molecular
+representation, and three rulers to read those generations against: a fourth
+in-context head from outside the TabPFN family, a second frozen encoder under
+the reference's own head, and the best fine-tuned model in the project.
 Everything is inlined, figures included, so the file stands alone.
 
     for ds in expansion biogen; do
@@ -34,13 +35,22 @@ V4 = cfg.TABPFN4_METHOD
 ICL = cfg.MONROE_TABICL_METHOD
 BIO = cfg.BIO_FT_METHOD
 LGBM = cfg.LGBM_METHOD
+# The other pre-trained encoder, used both ways: fine-tuned as a D-MPNN, and
+# frozen and read in context by the reference's own head.
+CHEM = cfg.CHEMELEON_METHOD
+CHEMPFN = cfg.CHEMELEON_PFN_METHOD
 VERSIONS = [m for m in (REF, V35, V4) if m in METHODS]
-# Every arm that reads the frozen embedding in context, TabPFN or not.
+# Every distinct in-context head on the page, TabPFN or not. CheMeleon + TabPFN 3
+# is not one of them: it is the reference's head over a different encoder.
 HEADS = [m for m in (REF, V35, V4, ICL) if m in METHODS]
+# The frozen encoders that something reads in context here.
+ENCODERS = 1 + int(CHEMPFN in METHODS)
 
-COLOR = {LGBM: "#4C72B0", REF: "#937860", V35: "#61483A", V4: "#B5651D",
+COLOR = {LGBM: "#4C72B0", CHEM: "#55A868", CHEMPFN: "#B7A3D6",
+         REF: "#937860", V35: "#61483A", V4: "#B5651D",
          ICL: "#C0A08B", BIO: "#6A3D9A"}
-SHORT = {LGBM: "LightGBM", REF: "TabPFN 3 (ref)", V35: "TabPFN 3.5", V4: "TabPFN 4",
+SHORT = {LGBM: "LightGBM", CHEM: "CheMeleon FT", CHEMPFN: "CheMeleon/PFN3",
+         REF: "TabPFN 3 (ref)", V35: "TabPFN 3.5", V4: "TabPFN 4",
          ICL: "TabICL", BIO: "AJ-Bio FT"}
 LABEL = {**cfg.METHOD_LABELS, REF: "Monroe + TabPFN 3 (reference)"}
 METRIC_NAME = {"r2": "R²", "spearman": "Spearman ρ", "mae": "MAE"}
@@ -188,11 +198,16 @@ def pval(p: float) -> str:
     return "&lt;0.001" if p < 0.001 else f"{p:.3f}"
 
 
-def family_table(fam: pd.DataFrame) -> str:
-    """TabPFN 4 against TabICL on R2: the width of the gap between two families."""
-    rows = []
-    for _, r in fam.iterrows():
-        rows.append(
+def paired_r2_table(rows: pd.DataFrame, base: str, arm: str, delta: str) -> str:
+    """One arm against one baseline on R2, endpoint by endpoint.
+
+    `rows` is the slice of a paired-call table for that arm and metric, so the
+    means, the fold win count and the p value are the ones 04_version_summary.py
+    computed on the 25 shared folds rather than anything recomputed here.
+    """
+    body = []
+    for _, r in rows.iterrows():
+        body.append(
             f'<tr><th scope="row">{r["endpoint"]}</th><td>{r["dataset"]}</td>'
             f'<td class="num">{r["ref_mean"]:.3f}</td>'
             f'<td class="num">{r["arm_mean"]:.3f}</td>'
@@ -202,10 +217,47 @@ def family_table(fam: pd.DataFrame) -> str:
             "</tr>")
     return ('<div class="bleed tablewrap"><table><thead><tr>'
             '<th scope="col">Endpoint</th><th>Data set</th>'
-            f'<th><span class="swatch" style="background:{COLOR[ICL]}"></span>TabICL</th>'
-            f'<th><span class="swatch" style="background:{COLOR[V4]}"></span>TabPFN 4</th>'
-            "<th>Δ, 4 − ICL</th><th>Folds won</th><th><i>p</i></th>"
-            f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>")
+            f'<th><span class="swatch" style="background:{COLOR[base]}"></span>'
+            f"{SHORT[base]}</th>"
+            f'<th><span class="swatch" style="background:{COLOR[arm]}"></span>'
+            f"{SHORT[arm]}</th>"
+            f"<th>{delta}</th><th>Folds won</th><th><i>p</i></th>"
+            f"</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
+
+
+# Every comparison the page makes, on one scale: what was changed, which pair
+# measures it, and the column of version_progression.csv that holds the
+# per-endpoint difference. Signed so that positive is the better arm winning.
+LADDER = [
+    ("The head's version", "Monroe + TabPFN 3 → TabPFN 4", "v3_to_v4"),
+    ("The head's version, last step", "Monroe + TabPFN 3.5 → TabPFN 4", "v35_to_v4"),
+    ("The head's family", "Monroe + TabICL → Monroe + TabPFN 4", "icl_to_v4"),
+    ("How one encoder is used", "CheMeleon frozen → CheMeleon fine-tuned",
+     "chem_ft_over_icl"),
+    ("A fine-tuned 3D model instead", "Monroe + TabPFN 4 → Atom-JEPA-Bio",
+     "v4_to_bio"),
+    ("The encoder, same head", "CheMeleon → Monroe, both read in context",
+     "ref_over_chem_icl"),
+    ("Representation and model together", "Morgan + LightGBM → Monroe + TabPFN 3",
+     "ref_over_lgbm"),
+]
+
+
+def ladder_table(prog: pd.DataFrame) -> str:
+    """Every change the page prices, smallest median first."""
+    have = [(what, pair, col) for what, pair, col in LADDER if col in prog.columns]
+    have.sort(key=lambda row: prog[row[2]].median())
+    body = []
+    for what, pair, col in have:
+        s = prog[col]
+        body.append(
+            f'<tr><th scope="row">{what}</th><td>{pair}</td>'
+            f'<td class="num"><b>{s.median():+.3f}</b></td>'
+            f'<td class="num">{int((s > 0).sum())}/{len(s)}</td></tr>')
+    return ('<div class="bleed tablewrap"><table><thead><tr>'
+            '<th scope="col">What changes</th><th>The pair that measures it</th>'
+            "<th>Median Δ R²</th><th>Endpoints in favour</th>"
+            f"</tr></thead><tbody>{''.join(body)}</tbody></table></div>")
 
 
 def control_table(control: pd.DataFrame) -> str:
@@ -282,9 +334,25 @@ REFERENCES = [
      "this page, run from the authors' <code>tabicl</code> 2.1.1 on checkpoint "
      "<code>tabicl-regressor-v2-20260212.ckpt</code>.",
      "https://arxiv.org/abs/2602.11139", "arXiv:2602.11139"),
+    ("chemeleon", "Burns, J. W.; Zalte, A. S.; Abreu, C. R. A.; <i>et al.</i> ",
+     "Deep Learning Foundation Models for Low-Data Regimes from Classical Molecular "
+     "Descriptors.",
+     '<span class="venue">J. Chem. Inf. Model.</span> 2026, articles ASAP. '
+     "Introduces CheMeleon, the descriptor-pretrained D-MPNN that <code>chemprop</code> "
+     "ships as <code>--from-foundation CHEMELEON</code>; the second frozen encoder on "
+     'this page, and the fine-tuned arm beside it. Preprint at '
+     '<a href="https://arxiv.org/abs/2506.15792">arXiv:2506.15792</a>.',
+     "https://doi.org/10.1021/acs.jcim.6c01546", "10.1021/acs.jcim.6c01546"),
+    ("molpair", "Lee, J.; Lee, D.; Jeong, M.; Yoo, J. ",
+     "Molecular Property Prediction under Structural Shift with Tabular Foundation "
+     "Models.",
+     "Preprint, 2026. The study of this method is where CheMeleon + TabPFN 3 was run; "
+     "it is that paper's own global baseline, imported here unchanged.",
+     "https://arxiv.org/abs/2609.38744", "arXiv:2609.38744"),
     ("monroe", "Banaszewski, B.; Fitzgibbon, A. W. ",
      "Monroe: A Molecular Foundation Model for In-Context Probabilistic Inference.",
-     "Preprint, 2026. The frozen encoder every in-context arm on this page reads.",
+     "Preprint, 2026. The frozen encoder the four in-context heads on this page "
+     "read, and the reference arm's representation.",
      "https://arxiv.org/abs/2608.18982", "arXiv:2608.18982"),
     ("atomjepabio", "Petersen, K. H.; Tirsgaard, R. H.; Larsen, L. F.; <i>et al.</i> ",
      "Atom-JEPA-Bio: Improving Atom-JEPA's ADMET Predictions with Second-Stage "
@@ -325,6 +393,7 @@ LINK_SOURCE = ('<a href="expansion-ml-comparison.html">the nine-method '
                "foundation-model comparison</a>")
 LINK_HEADS = '<a href="sdm-tabular.html">swapping the head</a>'
 LINK_BIO = '<a href="atom-jepa-bio.html">its own study</a>'
+LINK_MOLPAIR = '<a href="molpair.html">the MolPAIR study</a>'
 
 
 def count(calls: pd.DataFrame, arm: str, call: str, dataset: str | None = None) -> int:
@@ -343,6 +412,9 @@ def build() -> str:
     # the gap between two families of in-context model, on the same folds.
     fam_path = cfg.PROJECT_DIR / "results" / "v4_vs_tabicl.csv"
     fam = pd.read_csv(fam_path) if (ICL in METHODS and fam_path.exists()) else None
+    # The same again against CheMeleon read in context: one head, two encoders.
+    chem_path = cfg.PROJECT_DIR / "results" / "ref_vs_chemeleon.csv"
+    chem = pd.read_csv(chem_path) if (CHEMPFN in METHODS and chem_path.exists()) else None
 
     top_m, top_o = on_top(s_main), on_top(s_other)
     v4_top = top_m.get(V4, 0) + top_o.get(V4, 0)
@@ -366,15 +438,31 @@ def build() -> str:
     icl_l_m = count(calls, ICL, "loss", cfg.DATASETS[MAIN].label)
     icl_top = top_m.get(ICL, 0) + top_o.get(ICL, 0)
 
+    # The CheMeleon arms against the reference: frozen-and-read, and fine-tuned.
+    cpfn_w, cpfn_l = count(calls, CHEMPFN, "win"), count(calls, CHEMPFN, "loss")
+    chem_w, chem_l = count(calls, CHEM, "win"), count(calls, CHEM, "loss")
+    chem_w_m = count(calls, CHEM, "win", cfg.DATASETS[MAIN].label)
+    chem_w_o = count(calls, CHEM, "win", cfg.DATASETS[OTHER].label)
+    chem_top = top_m.get(CHEM, 0) + top_o.get(CHEM, 0)
+    cpfn_top = top_m.get(CHEMPFN, 0) + top_o.get(CHEMPFN, 0)
+
     gain = calls[calls["arm"] == V4].pivot_table(index="dataset", columns="metric",
                                                  values="gain", aggfunc="mean")
     step = prog["v3_to_v4"]
     step35 = prog["v35_to_v4"]
     step_icl = prog["icl_to_v4"] if "icl_to_v4" in prog else None
+    step_enc = prog["ref_over_chem_icl"] if "ref_over_chem_icl" in prog else None
+    step_tune = prog["chem_ft_over_icl"] if "chem_ft_over_icl" in prog else None
+    step_chem_ft = prog["ref_over_chem_ft"] if "ref_over_chem_ft" in prog else None
     icl_lede = "" if step_icl is None else (
         " And the whole distance from TabICL to TabPFN 4 — a change of model family, "
         f"not of version — is {step_icl.median():+.3f} R², about what the three TabPFN "
         "generations are worth put together.")
+    enc_lede = "" if step_enc is None else (
+        " Change the representation under the reference's own head instead — "
+        f"CheMeleon's frozen fingerprint in place of Monroe's embedding — and R² moves "
+        f"by a median {step_enc.median():.3f} — ten times the gap between the two "
+        "families of head, and twelve times a generation of TabPFN.")
     to_bio = prog["v4_to_bio"]
     lead = prog["ref_over_lgbm"]
 
@@ -430,7 +518,7 @@ def build() -> str:
             "checkpoint again through NVIDIA's independent port, and the two "
             "implementations landed within 0.008 R² of each other, so what follows is a "
             "property of the model rather than of one wrapper.</p>",
-            family_table(fam_r2),
+            paired_r2_table(fam_r2, ICL, V4, "Δ, 4 − ICL"),
             f"<p>TabPFN 4 is ahead of TabICL on {v4_icl_w} of {n_calls} paired calls "
             f"and behind on {v4_icl_l}, for a median {step_icl.median():+.3f} R², "
             f"positive on {int((step_icl > 0).sum())} of {len(step_icl)} endpoints. "
@@ -438,8 +526,11 @@ def build() -> str:
             f"is {step.median():+.3f} and 3.5 to 4 is {step35.median():+.3f}. Crossing "
             "from one family of in-context model to another is worth about what three "
             "generations of TabPFN are worth, and both are small beside the "
-            f"{lead.median():.3f} R² the representation is worth and the "
-            f"{to_bio.median():+.3f} that fine-tuning a 3D encoder is.</p>",
+            f"{to_bio.median():+.3f} R² that fine-tuning a 3D encoder is worth"
+            + ("" if step_enc is None else
+               f" and the {step_enc.median():.3f} that changing the representation "
+               "under one head is, which is the next section")
+            + ".</p>",
             f"<p>The gap is not evenly spread. TabPFN 4's largest margin is "
             f"{PLAIN.get(icl_best['endpoint'], icl_best['endpoint'])} on "
             f"{icl_best['dataset']} at {icl_best['icl_to_v4']:+.3f} R² — the same "
@@ -451,13 +542,73 @@ def build() -> str:
             "endpoint is not evidence for a family; it is an endpoint that dislikes "
             "TabPFN 4 in particular.</p>",
             f"<p>Against the TabPFN 3 reference, TabICL wins {icl_w} of {n_calls} calls "
-            f"and loses {icl_l} — the only in-context arm on this page that comes out "
+            f"and loses {icl_l} — the only head on this embedding that comes out "
             f"behind the reference overall, and the split is by data set rather than by "
             f"endpoint: {icl_w_m} wins and {icl_l_m} losses on ExpansionRx against "
             f"{'no wins' if icl_w_o == 0 else str(icl_w_o) + ' wins'} and {icl_l_o} "
             "losses on Biogen. A head can be competitive on one collection of molecules "
             "and clearly behind on another, which is the same warning the two data sets "
             "give about the TabPFN generations.</p>",
+        ]
+
+    encoder_block = []
+    if chem is not None and step_enc is not None:
+        chem_r2 = chem[(chem["arm"] == REF) & (chem["metric"] == "r2")]
+        ref_cpfn_w = count(chem, REF, "win")
+        ref_cpfn_l = count(chem, REF, "loss")
+        tune_w = count(chem, CHEM, "win")
+        tune_l = count(chem, CHEM, "loss")
+        enc_best = prog.loc[step_enc.idxmax()]
+        enc_worst = prog.loc[step_enc.idxmin()]
+        encoder_block = [
+            "<h2>And next to a different encoder?</h2>",
+            "<p>TabICL changes the head's family. The other thing this comparison can "
+            "change is the representation beneath it, and the table below changes it "
+            "while holding the head fixed at the reference's own: TabPFN 3 over "
+            "CheMeleon's" + ref("chemeleon") + " frozen fingerprint instead of Monroe's "
+            "frozen embedding, same eight ensemble members, same temperature, same "
+            "folds, same test molecules. It is not a new run — it is the global baseline "
+            "of " + LINK_MOLPAIR + ref("molpair") + ", imported at its per-fold "
+            "metrics, because that study regenerates its predictions rather than "
+            "tracking them and re-running the arm would change its seeds.</p>",
+            paired_r2_table(chem_r2, CHEMPFN, REF, "Δ, Monroe − CheMeleon"),
+            f"<p>Monroe's representation wins {ref_cpfn_w} of {n_calls} paired calls "
+            f"against CheMeleon's and loses {ref_cpfn_l}, for a median "
+            f"{step_enc.median():.3f} R², ahead on {int((step_enc > 0).sum())} of "
+            f"{len(step_enc)} endpoints. That is the number every other comparison on "
+            f"this page should be read against: about ten times the family gap "
+            f"({step_icl.median():+.3f} from TabICL to TabPFN 4) and about twelve times "
+            f"a generation of head ({step.median():+.3f} from TabPFN 3 to 4). The "
+            "widest single endpoint is "
+            f"{PLAIN.get(enc_best['endpoint'], enc_best['endpoint'])} on "
+            f"{enc_best['dataset']} at {enc_best['ref_over_chem_icl']:+.3f} R², and "
+            f"CheMeleon's frozen fingerprint is ahead on only "
+            f"{int((step_enc < 0).sum())}, both ExpansionRx binding endpoints, the "
+            "wider being "
+            f"{PLAIN.get(enc_worst['endpoint'], enc_worst['endpoint'])} at "
+            f"{abs(enc_worst['ref_over_chem_icl']):.3f}.</p>",
+            f"<p>The same encoder fine-tuned rather than read in context recovers part "
+            f"of that: training CheMeleon's message passing end to end is worth a median "
+            f"{step_tune.median():+.3f} R² over reading it frozen, and it wins "
+            f"{tune_w} of {n_calls} calls against its own frozen self. It does not close "
+            f"the gap. Fine-tuned CheMeleon is still a median {step_chem_ft.median():.3f} "
+            f"R² behind the frozen Monroe embedding read in context, wins {chem_w} of "
+            f"{n_calls} calls against the reference and loses {chem_l} — and all "
+            f"{chem_w_m} of those wins are on ExpansionRx, "
+            f"{'none' if chem_w_o == 0 else str(chem_w_o)} of 18 on Biogen. Pick the "
+            "better representation and freeze it, or pick the weaker one and spend "
+            "gradients on it: on these endpoints the first is the better trade.</p>",
+            "<h3>Everything this page prices, on one scale</h3>",
+            "<p>Median difference in R² over the 15 endpoints, each from the pair that "
+            "isolates it, smallest first.</p>",
+            ladder_table(prog),
+            "<p>The ordering is the argument. A generation of head and a change of head "
+            "family are the two smallest things on the list, and they are the two things "
+            "a model release is about. Fine-tuning a whole 3D encoder, and fine-tuning "
+            "the other pre-trained encoder instead of reading it in context, are worth "
+            "three to four times as much. Changing which frozen encoder the head reads "
+            "is worth ten times as much, and changing representation and model together "
+            "— Morgan counts and LightGBM for Monroe and TabPFN 3 — twenty.</p>",
         ]
 
     control_block = []
@@ -469,8 +620,9 @@ def build() -> str:
         control_block = [
             "<h2>The one setting that is not the reference's</h2>",
             "<p>Every other in-context arm here ran at eight ensemble members: TabPFN "
-            "3 and 3.5 at Monroe's own <code>n_estimators = 8</code>, and TabICL at the "
-            "eight its own package defaults to. This arm runs at four. That is TabPFN 4's "
+            "3 and 3.5 at Monroe's own <code>n_estimators = 8</code>, TabICL at the "
+            "eight its own package defaults to, and CheMeleon + TabPFN 3 at the eight "
+            "MolPAIR's recipe specifies. This arm runs at four. That is TabPFN 4's "
             "own default, and it is also the only count the credit budget covers: at "
             "720 features the full protocol costs 4.5 million credits of a 5 million "
             "monthly allowance at four estimators, and 6.0 million at eight. So a "
@@ -520,11 +672,12 @@ def build() -> str:
         f"generation before it, wins {v35_w} and loses {v35_l} against the same "
         f"reference, and the step from 3.5 to 4 has a median of "
         f"{step35.median():+.3f} R². On this problem the fourth generation is where the "
-        f"series stops moving.{icl_lede}</p>",
+        f"series stops moving.{icl_lede}{enc_lede}</p>",
         '<div class="facts">'
         f'<div class="fact"><b>{len(VERSIONS)}</b><span>TabPFN generations</span></div>'
         f'<div class="fact"><b>{len(HEADS)}</b><span>in-context heads</span></div>'
-        '<div class="fact"><b>1</b><span>frozen encoder</span></div>'
+        f'<div class="fact"><b>{ENCODERS}</b>'
+        f"<span>frozen encoder{'s' if ENCODERS > 1 else ''}</span></div>"
         '<div class="fact"><b>15</b><span>endpoints</span></div>'
         f'<div class="fact"><b>{n_protocol}</b><span>API folds</span></div>'
         f'<div class="fact"><b>{cfg.BILLED_AFTER_ARM / 1e6:.2f}M</b>'
@@ -533,20 +686,32 @@ def build() -> str:
         pending,
 
         '<div class="panel howto"><h3>What differs between the arms, and what does not</h3>'
-        "<p>Every in-context arm on this page reads the same 720-dimensional Monroe "
-        "embedding of each molecule, cached once and never updated. Every arm is handed "
-        "the same training molecules in every fold — the four fifths of the training set "
-        "outside the held-out fifth that have a value for the endpoint — and is scored "
-        "on the same untouched test set. Nothing is trained downstream in the "
-        "in-context arms: each takes the labelled training rows as context and predicts "
-        "the test rows in one forward pass. So a difference between two of them is the "
-        "head.</p>"
-        "<p>Four heads read that embedding here. Three are TabPFN generations: TabPFN 3, "
+        "<p>Every arm is handed the same training molecules in every fold — the four "
+        "fifths of the training set outside the held-out fifth that have a value for the "
+        "endpoint — and is scored on the same untouched test set. Nothing is trained "
+        "downstream in the in-context arms: each takes the labelled training rows as "
+        "context and predicts the test rows in one forward pass, with no weight updates "
+        "anywhere. So two arms that differ in one thing differ in one thing, and the "
+        "page is built out of those pairs.</p>"
+        "<p>Four heads read Monroe's frozen 720-dimensional embedding, cached once. "
+        "Three are TabPFN generations: TabPFN 3, "
         "the reference the Monroe paper itself was written against; TabPFN 3.5; and "
         "TabPFN 4. The fourth is TabICL" + ref("tabicl") + ", which is not a TabPFN — a "
         "different group's in-context tabular model, run from its own package at its "
         "own defaults, carried in from " + LINK_SOURCE + ", where the first two were "
         "fitted as well. It is on the page to give the generation steps a scale.</p>"
+        "<p>A second frozen encoder is read in context beside Monroe's, and it is on the "
+        "page twice. CheMeleon" + ref("chemeleon") + " is a D-MPNN pre-trained on "
+        "classical molecular descriptors, and a pre-trained encoder can be used two "
+        "ways. Frozen, its 2,048-dimensional fingerprint — cut to 2,000 features by "
+        "variance — is read by the reference's own head: TabPFN 3, eight ensemble "
+        "members, the same 0.9 softmax temperature, imported from "
+        + LINK_MOLPAIR + ref("molpair") + ", where it is that paper's own global "
+        "baseline. Fine-tuned, the same pre-trained message passing becomes a multitask "
+        "D-MPNN trained end to end on each assay family, carried in from "
+        + LINK_SOURCE + ". One encoder against the other under one head is the "
+        "page's longest ruler; one encoder used both ways prices fine-tuning against "
+        "reading in context.</p>"
         "<p>Nothing is tuned. The TabPFN arms run at Monroe's own "
         "<code>default_ensemble_specs()</code>, which the reference arm was fitted at: "
         "the softmax temperature of 0.9 and the <code>output_type=\"mean\"</code> point "
@@ -578,12 +743,15 @@ def build() -> str:
         f"{int(tally_counts(s_main).loc[BIO, 'alone'] + tally_counts(s_other).loc[BIO, 'alone'])} "
         f"of them. TabPFN 4 reaches the top of {v4_top}, the TabPFN 3 reference of "
         f"{ref_top} and TabPFN 3.5 of {top_m.get(V35, 0) + top_o.get(V35, 0)}; TabICL, "
-        f"the head from outside the family, of {icl_top}, and LightGBM "
+        f"the head from outside the family, of {icl_top}. Of the arms that do not read "
+        f"Monroe's embedding, fine-tuned CheMeleon is on top of {chem_top}, the same "
+        f"encoder frozen and read in context of {cpfn_top}, and LightGBM "
         f"on Morgan counts of {top_m.get(LGBM, 0) + top_o.get(LGBM, 0)}. The two data "
         "sets do not agree about the head, and the disagreement is the shape of the "
-        f"whole page: on ExpansionRx all three TabPFN generations are on top of exactly "
-        f"{top_m.get(V4, 0)} of 27 combinations — Tukey's correction cannot tell them "
-        f"apart anywhere — while on Biogen TabPFN 4 reaches {top_o.get(V4, 0)} of 18 "
+        f"whole page: on ExpansionRx the three generations are on top of "
+        f"{top_m.get(REF, 0)}, {top_m.get(V35, 0)} and {top_m.get(V4, 0)} of the 27 "
+        "combinations in version order, so the correction separates them almost nowhere "
+        f"— while on Biogen TabPFN 4 reaches {top_o.get(V4, 0)} of 18 "
         f"against the reference's {top_o.get(REF, 0)}, and is alone on top of "
         f"{int(tally_counts(s_other).loc[V4, 'alone'])}.</p>",
 
@@ -606,8 +774,11 @@ def build() -> str:
         f"{gain.loc[cfg.DATASETS[MAIN].label, 'r2']:+.3f} R² on ExpansionRx and "
         f"{gain.loc[cfg.DATASETS[OTHER].label, 'r2']:+.3f} on Biogen. TabPFN 3.5, the "
         f"intermediate generation, wins {v35_w} and loses {v35_l}; TabICL wins "
-        f"{icl_w} and loses {icl_l}, the one in-context arm here that is behind the "
-        f"reference on balance. Atom-JEPA-Bio wins {bio_w} and loses {bio_l}.</p>",
+        f"{icl_w} and loses {icl_l}, the one head on Monroe's embedding that is behind "
+        f"the reference on balance. Of the arms that read something else, fine-tuned "
+        f"CheMeleon wins {chem_w} and loses {chem_l}, and the same encoder frozen and "
+        f"read in context wins {cpfn_w} and loses {cpfn_l}. Atom-JEPA-Bio wins {bio_w} "
+        f"and loses {bio_l}.</p>",
 
         "<h2>Three generations of one head</h2>",
         "<p>The three TabPFN arms differ in nothing but the checkpoint behind them, so "
@@ -648,6 +819,7 @@ def build() -> str:
         "it is not rescuing the low-data endpoints.</p>",
 
         *family_block,
+        *encoder_block,
 
         "<h2>Does the newest head catch the fine-tuned model?</h2>",
         "<p>Atom-JEPA-Bio" + ref("atomjepa", "atomjepabio") + " is the best arm in this "
@@ -704,9 +876,12 @@ def build() -> str:
         "<h2>What this does and does not say</h2>",
         '<div class="panel howto">'
         "<h3>Scope</h3>"
-        "<p><b>One representation.</b> Every in-context arm reads Monroe's embedding. "
-        "Whether TabPFN 4's margin holds on fingerprints, descriptors or another encoder "
-        "is not tested here, and heads can rank differently on different inputs.</p>"
+        "<p><b>Two representations, not a survey.</b> Every head comparison here "
+        "happens over Monroe's embedding, and the second encoder is one other encoder, "
+        "used both ways. Whether TabPFN 4's margin over TabPFN 3 holds on fingerprints, "
+        "descriptors or a third encoder is not tested, and heads can rank differently on "
+        "different inputs — which is the point of putting a representation step on the "
+        "same scale as the head steps rather than asserting one is bigger.</p>"
         "<p><b>Four estimators, not eight.</b> The one setting that differs from the "
         "reference, for the budget reason given above, bounded on the endpoints where "
         "the bound is free and not extrapolated past them.</p>"
@@ -716,6 +891,15 @@ def build() -> str:
         "position a general fact about in-context models. "
         "The study on " + LINK_HEADS + " puts six more of them on the same "
         "folds.</p>"
+        "<p><b>One arm imported at the fold level.</b> Every other arm here is carried "
+        "in as its per-fold predictions, which is what lets this study recompute the "
+        "metrics itself. CheMeleon + TabPFN 3 is carried in as the per-fold metrics "
+        "instead, because the study that ran it treats its prediction files as "
+        "regenerable and does not keep them. Every figure, tally and test on this page "
+        "consumes fold-level numbers, and each imported fold is checked against this "
+        "study's own — same endpoint, same 25 folds, same test-set size — so nothing "
+        "downstream is weaker for it. What is missing is the per-molecule residuals for "
+        "that one arm.</p>"
         "<p><b>Defaults only, and no Thinking mode.</b> Nothing is tuned. TabPFN 4 also "
         "ships a higher-effort <em>Thinking</em> mode with its own token budget and a "
         "ten-per-minute fit limit; running it over 375 folds does not fit in the same "

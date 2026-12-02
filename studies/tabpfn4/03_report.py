@@ -13,7 +13,7 @@ Writes to results/<ds>/figures and results/<ds>/tables:
   boxplot_<metric>.png       fold-level distributions per endpoint and method
   tukey_<metric>.png         Tukey HSD against the best method, one panel per endpoint
   paired_<a>_vs_<b>_<metric>.png   paired plots, folds connected, paired t-test in the header
-  delta_vs_reference_<metric>.png  every head against Monroe + TabPFN 3, paired by fold
+  delta_vs_reference_<metric>.png  every arm against Monroe + TabPFN 3, paired by fold
   summary.csv / summary.md   mean +/- sd per endpoint x method x metric, annotated
                              with the Tukey grouping (best / equivalent / worse)
   head_to_head.csv           mean difference, fold win rate and paired p value
@@ -37,20 +37,31 @@ from model_comparison import best_method, make_tukey_plot, paired_test, tukey_gr
 
 # The questions worth asking. The first three are the generation steps on one
 # fixed representation; the fourth sets the newest TabPFN against an in-context
-# head from outside the family, which is what gives the generation steps a
-# scale; the fifth asks whether the newest frozen-encoder arm catches the best
-# fine-tuned model in the project; the last keeps the floor in view.
+# head from outside the family; the next two change the representation instead
+# of the head -- the same TabPFN 3 over a frozen CheMeleon fingerprint, and that
+# encoder fine-tuned rather than read in context -- which is the longer ruler a
+# generation step is measured against; the seventh asks whether the newest
+# frozen-encoder arm catches the best fine-tuned model in the project; the last
+# keeps the floor in view.
 COMPARISONS = [
     (cfg.MONROE_METHOD, cfg.MONROE35_METHOD),
     (cfg.MONROE_METHOD, cfg.TABPFN4_METHOD),
     (cfg.MONROE35_METHOD, cfg.TABPFN4_METHOD),
     (cfg.MONROE_TABICL_METHOD, cfg.TABPFN4_METHOD),
+    (cfg.CHEMELEON_PFN_METHOD, cfg.MONROE_METHOD),
+    (cfg.CHEMELEON_PFN_METHOD, cfg.CHEMELEON_METHOD),
     (cfg.TABPFN4_METHOD, cfg.BIO_FT_METHOD),
     (cfg.LGBM_METHOD, cfg.TABPFN4_METHOD),
 ]
 
 PALETTE = {
     cfg.LGBM_METHOD: "#4C72B0",
+    # The other pre-trained encoder, used both ways. Each keeps the colour it
+    # carries in the study that fitted it: CheMeleon's fine-tuned D-MPNN the
+    # green it has across the whole project, and the frozen-and-read-in-context
+    # version the pale violet it has in `molpair`, where it was run.
+    cfg.CHEMELEON_METHOD: "#55A868",
+    cfg.CHEMELEON_PFN_METHOD: "#B7A3D6",
     # Three generations of one head over one representation, so one family. The
     # first two keep the browns they carry on the source pages; TabPFN 4, the arm
     # this page is about, is the saturated end of the same ramp.
@@ -273,7 +284,7 @@ def paired_figures(metrics: pd.DataFrame, endpoints: list[str]) -> None:
 
 
 def delta_vs_reference(metrics: pd.DataFrame, endpoints: list[str]) -> None:
-    """Every head against the reference, one row per endpoint.
+    """Every arm against the reference, one row per endpoint.
 
     Each marker is the mean paired difference over the 25 folds, arm minus
     reference, with a 95% interval from the paired t distribution. The sign is
@@ -306,7 +317,7 @@ def delta_vs_reference(metrics: pd.DataFrame, endpoints: list[str]) -> None:
                       f"{cfg.METHOD_LABELS[REFERENCE]}  (right = {better}, better)")
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12 - 0.25 / len(endpoints)),
                   ncol=3, fontsize=8, frameon=False)
-        ax.set_title(f"{cfg.ACTIVE.label}: each head against the reference, "
+        ax.set_title(f"{cfg.ACTIVE.label}: each arm against the reference, "
                      "mean over 25 paired folds, 95% CI")
         save(fig, f"delta_vs_reference_{metric}")
 

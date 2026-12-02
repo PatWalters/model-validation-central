@@ -1,12 +1,17 @@
 #!/usr/bin/env python
 """Step 2: gather every prediction and reduce it to per-fold statistics.
 
-Reads every tidy prediction file -- the six imported arms and the five fitted
+Reads every tidy prediction file -- the eight imported arms and the one fitted
 here -- concatenates them into
 results/predictions_all.parquet (every individual prediction is kept), and
 computes R^2, Spearman rho and MAE for each (endpoint, method, repeat, fold) on
-the fixed test set -> results/fold_metrics.csv, endpoints x 11 x 25 rows when
-the sweep is complete.
+the fixed test set -> results/fold_metrics.csv.
+
+One arm has no prediction files to read. `molpair_global` is imported from the
+MolPAIR study at the fold-metric level, because that study does not track its
+predictions; 00_import_baselines.py leaves it in
+data/<ds>/imported_fold_metrics.csv and it is checked and appended here, so
+fold_metrics.csv is the whole comparison whatever level each arm arrived at.
 
 Runs against a partial sweep as well; it reports what is missing rather than
 failing, so progress can be checked while step 1 is still going.
@@ -52,6 +57,56 @@ def fold_metrics(df: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(records)
+
+
+def add_imported_metrics(metrics: pd.DataFrame) -> pd.DataFrame:
+    """Append the arms imported as metrics, after checking they line up.
+
+    An imported row is only usable if it describes the same fold of the same
+    endpoint scored on the same molecules, so the test-set size of every
+    imported fold is checked against the folds computed here. The sizes are
+    fixed by the protocol -- one held-out test set per endpoint, shared by every
+    arm -- so a mismatch means the import is from a different split, not from a
+    different model.
+    """
+    if not cfg.METRICS_ONLY:
+        return metrics
+    path = cfg.IMPORTED_METRICS_CSV
+    if not path.exists():
+        raise SystemExit(f"{path} not found -- run 00_import_baselines.py first")
+    rows = pd.read_csv(path)
+
+    unknown = set(rows["method"]) - set(cfg.METRICS_ONLY)
+    if unknown:
+        raise SystemExit(f"{path.name} holds arms that are not imported as metrics: "
+                         f"{sorted(unknown)}")
+    clash = set(rows["method"]) & set(metrics["method"])
+    if clash:
+        raise SystemExit(f"{sorted(clash)} is both imported and computed here -- "
+                         "one of the two is wrong")
+    if list(rows.columns) != list(metrics.columns):
+        raise SystemExit(f"{path.name} has columns {list(rows.columns)}, "
+                         f"not {list(metrics.columns)}")
+
+    key = ["endpoint", "repeat", "fold"]
+    sizes = metrics.groupby(key)["n"].first()
+    merged = rows.join(sizes.rename("n_here"), on=key)
+    if merged["n_here"].isna().any():
+        bad = merged[merged["n_here"].isna()].iloc[0]
+        raise SystemExit(f"imported fold {bad['endpoint']} r{bad['repeat']}f{bad['fold']} "
+                         "is not a fold of this study")
+    off = merged[merged["n"] != merged["n_here"]]
+    if len(off):
+        bad = off.iloc[0]
+        raise SystemExit(
+            f"{bad['method']} {bad['endpoint']} r{bad['repeat']}f{bad['fold']} was scored "
+            f"on {int(bad['n'])} molecules, not the {int(bad['n_here'])} every arm here "
+            "is scored on -- the import is from a different split")
+
+    for method in rows["method"].unique():
+        print(f"appended {method}: {int((rows['method'] == method).sum())} imported folds "
+              f"from {path.name}")
+    return pd.concat([metrics, rows], ignore_index=True)
 
 
 def report_coverage(metrics: pd.DataFrame) -> None:
@@ -102,6 +157,8 @@ def main() -> None:
         print(f"wrote {cfg.PREDICTIONS_PARQUET.name} ({size_mb:.0f} MB)")
 
     metrics = fold_metrics(preds)
+    metrics = add_imported_metrics(metrics)
+    metrics = metrics.sort_values(["endpoint", "method", "repeat", "fold"]).reset_index(drop=True)
     metrics.to_csv(cfg.FOLD_METRICS_CSV, index=False)
     print(f"wrote {cfg.FOLD_METRICS_CSV.name} ({len(metrics)} rows)")
 

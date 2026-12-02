@@ -23,6 +23,16 @@ it is the width of the gap between two families of in-context model, and it
 turns out to be about the same width as the three TabPFN generations put
 together.
 
+The longer ruler is the representation, and the two **CheMeleon** arms are it.
+`molpair_global` is CheMeleon's fingerprint frozen and read in context by the
+reference's own head, TabPFN 3, so it differs from the reference in its
+representation and nothing else; `chemeleon` is the same pre-trained encoder
+used the other way, fine-tuned end to end as a multitask D-MPNN. Those two pairs
+— one head over two encoders, one encoder used two ways — put a representation
+step and a fine-tuning step on the same scale as the generation steps: the
+fine-tuning step is about four times a generation, and the representation step
+an order of magnitude.
+
 <!-- FINDINGS:BEGIN -->
 **It beats TabPFN 3, and it does not beat TabPFN 3.5.** Against the reference,
 TabPFN 4 is ahead on 25 of 45 endpoint × metric calls and behind on 6, a median
@@ -31,9 +41,9 @@ and the step from 3.5 to 4 is +0.002 R², positive on 9 of 15 endpoints. All six
 of TabPFN 4's losses are two ExpansionRx endpoints taken on every metric — mouse
 microsomal stability and mouse plasma protein binding — and 3.5 is the better arm
 on both. The two data sets disagree about the head, which is the shape of the
-whole result: on ExpansionRx Tukey's correction cannot separate the three
-generations anywhere, all three on top of 9 of 27 combinations, while on Biogen
-TabPFN 4 reaches 11 of 18 against the reference's 6.
+whole result: on ExpansionRx the three generations are on top of 9, 10 and 9 of
+the 27 combinations in version order, while on Biogen TabPFN 4 reaches 12 of 18
+against the reference's 6.
 
 **The estimator handicap does not explain it.** This arm runs at 4 ensemble
 members where the reference ran at Monroe's 8. On the three endpoints where the
@@ -58,15 +68,28 @@ the +0.011 from TabPFN 3 to TabPFN 4. Its largest margin is ExpansionRx Caco-2
 A→B at +0.124 R², the same permeability endpoint where it also beats the
 fine-tuned model; TabICL's largest is mouse plasma protein binding at 0.067,
 which is one of the two endpoints where TabPFN 4 loses to its own reference as
-well. Against the reference TabICL wins 11 of 45 and loses 21 — the only
-in-context arm here that is behind on balance, and the split is by data set
+well. Against the reference TabICL wins 11 of 45 and loses 21 — the only head on
+Monroe's embedding that is behind on balance, and the split is by data set
 rather than by endpoint: 11 wins and 7 losses on ExpansionRx against none and 14
 on Biogen.
 
-**And the head is still the small lever.** Three generations of it are worth a
-median 0.011 R², and crossing to another family 0.013, where the reference's own
-lead over LightGBM on Morgan counts — a change of representation and model
-together — is worth 0.208.
+**The representation is worth ten heads.** Hold the head at the reference's own
+TabPFN 3 and change only what it reads — CheMeleon's frozen fingerprint instead
+of Monroe's embedding — and Monroe wins 38 of 45 calls, loses 6, and is ahead by
+a median 0.129 R² on 13 of 15 endpoints. Fine-tuning CheMeleon rather than
+reading it frozen recovers +0.047 of that, and leaves it a median 0.094 behind
+the frozen Monroe embedding read in context; fine-tuned CheMeleon wins 11 of 45
+calls against the reference and loses 34, all 11 wins on ExpansionRx and none of
+18 on Biogen.
+
+**And the head is still the small lever.** Everything this study prices, as a
+median difference in R² over the 15 endpoints: the last generation step 0.002,
+a generation 0.011, a change of head family 0.013, fine-tuning a 3D encoder
+instead 0.042, fine-tuning CheMeleon instead of reading it in context 0.047,
+changing which frozen encoder the head reads 0.129, and changing representation
+and model together — Morgan counts and LightGBM for Monroe and TabPFN 3 — 0.208.
+The two things a model release is about are the two smallest numbers on that
+list.
 <!-- FINDINGS:END -->
 
 The report is at [docs/reports/tabpfn4.html](../../docs/reports/tabpfn4.html),
@@ -79,7 +102,9 @@ or on the
 | Method | What it is | Where it comes from |
 | --- | --- | --- |
 | `lgbm` | LightGBM on Morgan counts, the floor | imported |
-| `chemprop_st`, `chemprop`, `chemeleon` | the three D-MPNN reference arms | imported, for the site overview only |
+| `chemprop_st`, `chemprop` | the two from-scratch D-MPNN arms | imported, for the site overview only |
+| `chemeleon` | ChemProp + CheMeleon, fine-tuned | imported |
+| `molpair_global` | CheMeleon frozen + TabPFN 3, not a Monroe arm | imported, as fold metrics |
 | `monroe` | Monroe + TabPFN 3, **the reference** | imported |
 | `monroe35` | Monroe + TabPFN 3.5 | imported |
 | `monroe_tabpfn4` | Monroe + TabPFN 4 | **fitted here** |
@@ -90,9 +115,9 @@ or on the
 one representation, which is what makes the progression readable. The first two
 were fitted locally from the `tabpfn` package by `09_run_monroe.py` in
 `expansion-ml-comparison`; the third runs here. `bio_ft` is carried from
-[`atom-jepa-bio`](../atom-jepa-bio/) unchanged, and the ChemProp arms are
-carried so the study can enter the cross-study table, which refuses a study that
-does not reproduce them exactly.
+[`atom-jepa-bio`](../atom-jepa-bio/) unchanged, and the two from-scratch
+ChemProp arms are carried so the study can enter the cross-study table, which
+refuses a study that does not reproduce them exactly.
 
 `monroe_tabicl` is the fourth in-context arm and the one that is not a TabPFN:
 [TabICL](https://arxiv.org/abs/2602.11139), run from the authors' own `tabicl`
@@ -107,6 +132,28 @@ within 0.008 R² of each other, so its position here is a property of the model
 rather than of one wrapper. Its per-fold predictions reproduce that study's
 published fold metrics exactly, which is checked by rebuilding them from the
 imported files.
+
+The two [CheMeleon](https://doi.org/10.1021/acs.jcim.6c01546) arms are the same
+pre-trained encoder used both ways, and neither is re-run here either.
+`chemeleon` is the fine-tuned one: `chemprop`'s `--from-foundation CHEMELEON`,
+trained end to end per assay family, imported from `expansion-ml-comparison`
+with the rest. `molpair_global` is the frozen one: CheMeleon's 2,048-d
+fingerprint cut to 2,000 features by variance and read in context by TabPFN 3 at
+eight estimators, which is MolPAIR's own global baseline, imported from
+[`molpair`](../molpair/). Its head is the reference's head — TabPFN 3, eight
+estimators, the same 0.9 softmax temperature, the predictive mean as the point
+estimate — so `monroe` against it changes the representation and nothing else.
+
+That one arm is imported at the fold-metric level rather than as per-fold
+predictions, because `molpair` treats its prediction files as regenerable and
+does not track them, and re-running the arm would change its seeds. Every
+figure, tally and test here consumes fold-level numbers, so nothing downstream
+is weaker for it; `00_import_baselines.py` copies the rows into
+`data/<ds>/imported_fold_metrics.csv` and `02_collect_metrics.py` checks each
+one against the folds computed here — same endpoint, same 25 folds, same
+test-set size — before appending it to `fold_metrics.csv`. The arms that study
+shares with this one (`monroe`, `chemeleon`, `lgbm`) reproduce this study's fold
+metrics to 2e-16, which is what makes the import safe to pair on.
 
 ## How TabPFN 4 is run
 
@@ -225,7 +272,7 @@ predictions synced over:
 
 ```bash
 for ds in expansion biogen; do
-  ADME_DATASET=$ds python 00_import_baselines.py   # the eight imported arms
+  ADME_DATASET=$ds python 00_import_baselines.py   # the nine imported arms
   ADME_DATASET=$ds python 02_collect_metrics.py    # -> fold_metrics.csv
   ADME_DATASET=$ds python 03_report.py             # Tukey, paired, delta figures
 done

@@ -13,11 +13,11 @@
       "slug": "tabpfn4",
       "date": "2026-12-01",
       "title": "The fourth TabPFN",
-      "eyebrow": "Four in-context heads on one frozen encoder",
-      "question": "Does TabPFN 4 read a frozen molecular encoder better than TabPFN 3, how does a generation of head compare with changing model family altogether, and is a newer head enough to catch a fine-tuned 3D model?",
-      "takeaway": "It beats TabPFN 3 and not TabPFN 3.5. Against the same reference TabPFN 4 wins 25 of 45 paired calls and 3.5 wins 27, and the step from 3.5 to 4 is +0.002 R². Crossing to TabICL, an in-context head from outside the TabPFN family on the same embedding, is worth +0.013 — about what the three generations are worth put together. The estimator-count handicap does not explain any of it: doubling the ensemble where that is free moves R² by 0.0001. Atom-JEPA-Bio is still ahead on 11 of 15 endpoints, but loses Caco-2 by 0.19 to 0.22 R².",
-      "summary": "TabPFN 4 is API-only at launch, so this arm is a metered client of Prior Labs' service rather than a checkpoint on disk. It reads the same frozen 720-d Monroe embedding, on the same 5x5 folds and the same held-out test sets, as the TabPFN 3 and TabPFN 3.5 arms fitted in expansion-ml-comparison, with Monroe's own softmax temperature and point estimate carried over unchanged. A fourth in-context head over the same embedding, TabICL, is carried in as the ruler a generation step has to be measured against; Atom-JEPA-Bio, the best arm in the project, is the ceiling; LightGBM on Morgan counts is the floor; and an estimator-count control is run on the three endpoints where the API's per-request minimum makes it free.",
-      "finding": "Against Monroe + TabPFN 3, TabPFN 4 is ahead on 25 of 45 endpoint x metric calls and behind on 6, for a median +0.011 R². But TabPFN 3.5 is ahead on 27 and behind on 4, and the step from 3.5 to 4 is +0.002 R², positive on 9 of 15 endpoints: the series stops moving at the third generation. All six losses are two ExpansionRx endpoints where 3.5 is the better arm. Changing family rather than version is worth the same amount: TabPFN 4 beats TabICL on 24 of 45 calls and loses 6, a median +0.013 R², and TabICL is the one in-context arm here that is behind the reference on balance, 11 wins to 21 losses, with none of its wins on Biogen. The 4-against-8 estimator confound is bounded at 0.0001 R² where the metering floor makes 8 free, 0 of 9 combinations significant. The gain does not concentrate on small endpoints (rho = +0.26, p = 0.35). Atom-JEPA-Bio fine-tuned stays ahead by a median 0.042 R² on 11 of 15 endpoints, but TabPFN 4 takes both Caco-2 endpoints by 0.216 and 0.188 R². Three generations of head, and the whole distance to another family, are worth a median 0.011 to 0.013 R² against the 0.208 the representation is worth.",
+      "eyebrow": "Four in-context heads, two frozen encoders",
+      "question": "Does TabPFN 4 read a frozen molecular encoder better than TabPFN 3, and how does a generation of head compare with changing the head's family, changing which encoder it reads, or fine-tuning an encoder instead of reading it in context?",
+      "takeaway": "It beats TabPFN 3 and not TabPFN 3.5. Against the same reference TabPFN 4 wins 25 of 45 paired calls and 3.5 wins 27, and the step from 3.5 to 4 is +0.002 R². Crossing to TabICL, an in-context head from outside the TabPFN family on the same embedding, is worth +0.013 — about what the three generations are worth put together. Changing the representation under the reference's own head is worth ten times that: Monroe's frozen embedding beats CheMeleon's frozen fingerprint by a median 0.129 R² on 13 of 15 endpoints, and fine-tuning CheMeleon instead of reading it frozen recovers only +0.047 of the gap. The estimator-count handicap does not explain any of it: doubling the ensemble where that is free moves R² by 0.0001. Atom-JEPA-Bio is still ahead on 11 of 15 endpoints, but loses Caco-2 by 0.19 to 0.22 R².",
+      "summary": "TabPFN 4 is API-only at launch, so this arm is a metered client of Prior Labs' service rather than a checkpoint on disk. It reads the same frozen 720-d Monroe embedding, on the same 5x5 folds and the same held-out test sets, as the TabPFN 3 and TabPFN 3.5 arms fitted in expansion-ml-comparison, with Monroe's own softmax temperature and point estimate carried over unchanged. A fourth in-context head over the same embedding, TabICL, is carried in as one ruler a generation step has to be measured against, and two CheMeleon arms as the longer one: the same TabPFN 3 head over a frozen CheMeleon fingerprint, imported from the MolPAIR study where it is that paper's global baseline, and the same encoder fine-tuned end to end as a multitask D-MPNN; Atom-JEPA-Bio, the best arm in the project, is the ceiling; LightGBM on Morgan counts is the floor; and an estimator-count control is run on the three endpoints where the API's per-request minimum makes it free.",
+      "finding": "Against Monroe + TabPFN 3, TabPFN 4 is ahead on 25 of 45 endpoint x metric calls and behind on 6, for a median +0.011 R². But TabPFN 3.5 is ahead on 27 and behind on 4, and the step from 3.5 to 4 is +0.002 R², positive on 9 of 15 endpoints: the series stops moving at the third generation. All six losses are two ExpansionRx endpoints where 3.5 is the better arm. Changing family rather than version is worth the same amount: TabPFN 4 beats TabICL on 24 of 45 calls and loses 6, a median +0.013 R², and TabICL is the one head on Monroe's embedding that is behind the reference on balance, 11 wins to 21 losses, with none of its wins on Biogen. The 4-against-8 estimator confound is bounded at 0.0001 R² where the metering floor makes 8 free, 0 of 9 combinations significant. The gain does not concentrate on small endpoints (rho = +0.26, p = 0.35). Atom-JEPA-Bio fine-tuned stays ahead by a median 0.042 R² on 11 of 15 endpoints, but TabPFN 4 takes both Caco-2 endpoints by 0.216 and 0.188 R². Holding the head at TabPFN 3 and changing only what it reads, Monroe's embedding beats CheMeleon's frozen fingerprint on 38 of 45 calls and loses 6, a median 0.129 R² on 13 of 15 endpoints; fine-tuning that encoder rather than reading it frozen is worth +0.047, and leaves fine-tuned CheMeleon a median 0.094 behind the frozen Monroe read in context. So the ladder runs: 0.002 for the last generation step, 0.011 for a generation, 0.013 for a change of head family, 0.042 for fine-tuning a 3D encoder instead, 0.047 for fine-tuning CheMeleon rather than reading it, 0.129 for changing which frozen encoder the head reads, and 0.208 for changing representation and model together.",
       "facts": [
         {
           "n": "3",
@@ -26,6 +26,10 @@
         {
           "n": "4",
           "label": "in-context heads"
+        },
+        {
+          "n": "2",
+          "label": "frozen encoders"
         },
         {
           "n": "15",
@@ -58,6 +62,14 @@
           "url": "https://doi.org/10.1038/s41586-024-08328-6"
         },
         {
+          "name": "CheMeleon",
+          "authors": "Burns, J. W.; Zalte, A. S.; Abreu, C. R. A.; et al.",
+          "title": "Deep Learning Foundation Models for Low-Data Regimes from Classical Molecular Descriptors",
+          "venue": "J. Chem. Inf. Model. 2026, articles ASAP",
+          "label": "doi:10.1021/acs.jcim.6c01546",
+          "url": "https://doi.org/10.1021/acs.jcim.6c01546"
+        },
+        {
           "name": "TabICLv2",
           "authors": "Qu, J.; et al.",
           "title": "TabICLv2: A Better, Faster, Scalable, and Open Tabular Foundation Model",
@@ -66,7 +78,7 @@
           "url": "https://arxiv.org/abs/2602.11139"
         }
       ],
-      "caveat": "TabPFN 4 has no local weights, so this arm is whatever `v4_default` served on 1 December 2026 and cannot be re-run from a checkpoint; the per-fold predictions here are the record. It also runs at 4 ensemble members where every other in-context arm ran at 8 -- Monroe's default for the TabPFN arms, the package's own for TabICL -- because the full protocol costs 4.5M of a 5M monthly credit budget at 4 and 6.0M at 8; that confound is measured on the three endpoints where 8 estimators are free, not corrected for. Thinking mode was not run, for the same budget reason. TabICL is one point of comparison, imported rather than re-fitted and run at its own defaults, so it scales the generation steps without making the TabPFN family's position a general fact about in-context models.",
+      "caveat": "TabPFN 4 has no local weights, so this arm is whatever `v4_default` served on 1 December 2026 and cannot be re-run from a checkpoint; the per-fold predictions here are the record. It also runs at 4 ensemble members where every other in-context arm ran at 8 -- Monroe's default for the TabPFN arms, the package's own for TabICL, MolPAIR's recipe for CheMeleon + TabPFN 3 -- because the full protocol costs 4.5M of a 5M monthly credit budget at 4 and 6.0M at 8; that confound is measured on the three endpoints where 8 estimators are free, not corrected for. Thinking mode was not run, for the same budget reason. TabICL is one point of comparison, imported rather than re-fitted and run at its own defaults, so it scales the generation steps without making the TabPFN family's position a general fact about in-context models; the same goes for CheMeleon, which is one other encoder rather than a survey of encoders. The CheMeleon + TabPFN 3 arm is imported from the MolPAIR study as per-fold metrics rather than per-fold predictions, since that study regenerates its prediction files rather than tracking them; each imported fold is checked against this study's own for endpoint, fold and test-set size, so every figure and test is paired, but there are no per-molecule residuals for that one arm here.",
       "source": "results/report.html",
       "builder": "06_build_page.py"
     }

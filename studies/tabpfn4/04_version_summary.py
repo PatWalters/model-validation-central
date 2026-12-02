@@ -18,9 +18,15 @@ same paired calls are also made between TabPFN 4 and TabICL, the in-context head
 on this page that is not a TabPFN. That pair is the width of the family gap, and
 it is what the generation steps are measured against.
 
+The longer ruler is the representation. The same calls are made once more
+against `molpair_global`, which is the reference's own head -- TabPFN 3 -- over a
+frozen CheMeleon fingerprint instead of Monroe's embedding. `monroe` against it
+changes the encoder and nothing else; `chemeleon` against it changes how the
+same CheMeleon encoder is used, fine-tuned rather than read in context.
+
 Writes results/arm_vs_reference.csv, results/v4_vs_tabicl.csv,
-results/version_progression.csv and results/cost.csv, and prints the tallies the
-page quotes.
+results/ref_vs_chemeleon.csv, results/version_progression.csv and
+results/cost.csv, and prints the tallies the page quotes.
 
     python 04_version_summary.py
     ADME_SKIP=monroe_tabpfn4 python 04_version_summary.py   # before the API run finishes
@@ -94,6 +100,19 @@ def progression() -> pd.DataFrame:
                 if cfg.TABPFN4_METHOD in VERSIONS:
                     row["icl_to_v4"] = (row[cfg.TABPFN4_METHOD]
                                         - row[cfg.MONROE_TABICL_METHOD])
+            # The other pre-trained encoder, used both ways: the same head over
+            # a different representation, and that representation fine-tuned.
+            if cfg.CHEMELEON_PFN_METHOD in cfg.METHODS:
+                row[cfg.CHEMELEON_PFN_METHOD] = wide[cfg.CHEMELEON_PFN_METHOD].mean()
+                row["ref_over_chem_icl"] = (row[cfg.MONROE_METHOD]
+                                            - row[cfg.CHEMELEON_PFN_METHOD])
+            if cfg.CHEMELEON_METHOD in cfg.METHODS:
+                row[cfg.CHEMELEON_METHOD] = wide[cfg.CHEMELEON_METHOD].mean()
+                row["ref_over_chem_ft"] = (row[cfg.MONROE_METHOD]
+                                           - row[cfg.CHEMELEON_METHOD])
+                if cfg.CHEMELEON_PFN_METHOD in cfg.METHODS:
+                    row["chem_ft_over_icl"] = (row[cfg.CHEMELEON_METHOD]
+                                               - row[cfg.CHEMELEON_PFN_METHOD])
             if cfg.LGBM_METHOD in cfg.METHODS:
                 row["ref_over_lgbm"] = row[cfg.MONROE_METHOD] - wide[cfg.LGBM_METHOD].mean()
             rows.append(row)
@@ -180,6 +199,17 @@ def main() -> None:
         print(pd.crosstab(family["arm"], family["call"]).reindex(
             columns=["win", "no call", "loss"], fill_value=0).to_string(), "\n")
 
+    if cfg.CHEMELEON_PFN_METHOD in cfg.METHODS:
+        chem = paired_rows(baseline=cfg.CHEMELEON_PFN_METHOD,
+                           arms=[cfg.MONROE_METHOD, cfg.TABPFN4_METHOD,
+                                 cfg.CHEMELEON_METHOD])
+        chem_out = cfg.PROJECT_DIR / "results" / "ref_vs_chemeleon.csv"
+        chem.to_csv(chem_out, index=False)
+        print(f"calls against {cfg.METHOD_LABELS[cfg.CHEMELEON_PFN_METHOD]} "
+              f"-> {chem_out.relative_to(cfg.PROJECT_DIR)}")
+        print(pd.crosstab(chem["arm"], chem["call"]).reindex(
+            columns=["win", "no call", "loss"], fill_value=0).to_string(), "\n")
+
     prog = progression()
     prog_out = cfg.PROJECT_DIR / "results" / "version_progression.csv"
     prog.to_csv(prog_out, index=False)
@@ -191,6 +221,9 @@ def main() -> None:
                            ("v35_to_v4", "TabPFN 3.5 -> 4"),
                            ("icl_to_v4", "TabICL -> TabPFN 4"),
                            ("v4_to_bio", "TabPFN 4 -> Atom-JEPA-Bio"),
+                           ("chem_ft_over_icl", "CheMeleon, tuned over frozen"),
+                           ("ref_over_chem_ft", "Monroe over CheMeleon tuned"),
+                           ("ref_over_chem_icl", "Monroe over CheMeleon frozen"),
                            ("ref_over_lgbm", "TabPFN 3 over LightGBM")):
             if col in prog:
                 s = prog[col]
